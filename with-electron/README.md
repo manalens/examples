@@ -9,14 +9,14 @@ An Electron game shell with Manalens in both processes:
   `auto`). The page sends level events, and a handled error with
   `trackError()` (`source` `manual`).
 - **Main process:** the **Node SDK in app mode** with the Publishable key. It
-  sends `app_started`, `app_quit` and `app_crash`.
+  sends `app_started`, `app_quit` and `game_crash`.
 - **One player:** the renderer's web SDK makes the anonymous ID. The renderer
   sends it to the main process over IPC (`game:anonymous-id`), and the main
   process uses it as `anonymousId`. Both processes count as one player.
 - **Crashes:** at start the main process writes a running flag file in
   the user data folder. A normal quit removes it. If the flag is still there
   at the next start, the last run did not quit normally: the main process
-  sends `app_crash` with `previous_session_id`, `previous_build` and
+  sends `game_crash` with `previous_session_id`, `previous_build` and
   `previous_app_version`. The Godot, Unity and Unreal SDKs send this event for
   you. A browser cannot tell a crash from a close, so the web SDK does not.
 
@@ -72,7 +72,7 @@ The app reads `.env` when it runs from this folder. A packaged build has no
 4. Click the buttons, then quit (Cmd+Q or close the window). The renderer
    sends `session_end`, and the main process sends `app_quit`.
 5. To test crashes, click **Simulate a crash** (or kill the process), then
-   start the app again. The main process sends `app_crash`.
+   start the app again. The main process sends `game_crash`.
 
 ## Run against a hosted endpoint
 
@@ -85,8 +85,8 @@ your project domain. The content security policy in `src/main.mjs` allows
 `package.json` installs both packages from npm:
 
 ```json
-"@manalens/node": "^0.2.1",
-"@manalens/web": "^0.5.0"
+"@manalens/node": "^0.4.0",
+"@manalens/web": "^0.14.0"
 ```
 
 The renderer has no bundler: the main process serves the web SDK build from

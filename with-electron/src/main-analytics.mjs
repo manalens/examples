@@ -7,7 +7,7 @@
 //   the SDK refuses one in app mode, and anyone who has the app can read it.
 // - The same anonymous ID as the renderer's web SDK, so the main process and
 //   the renderer count as one player.
-// - app_crash: a "running" flag file that a normal quit removes. The Godot,
+// - game_crash: a "running" flag file that a normal quit removes. The Godot,
 //   Unity and Unreal SDKs send this event for you; in Electron, the main
 //   process sends it.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -49,7 +49,7 @@ export class MainAnalytics {
 
   /**
    * Start with the renderer's anonymous ID (sent over IPC). Sends
-   * app_crash when the last run did not quit normally, then
+   * game_crash when the last run did not quit normally, then
    * app_started, and sets the running flag for this run.
    * @param {string} anonymousId
    * @returns {{ sessionId: string | undefined, crashed: boolean }}
@@ -68,7 +68,7 @@ export class MainAnalytics {
     const previous = readFlag(this.flagPath);
     if (previous) {
       this.client.track({
-        event: 'app_crash',
+        event: 'game_crash',
         properties: {
           previous_session_id: previous.session_id ?? null,
           previous_build: previous.build ?? null,

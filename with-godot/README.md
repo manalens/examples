@@ -6,10 +6,10 @@ A small Godot 4 project with the Manalens **Godot SDK**.
   and `game_open` for you, and `session_end` at quit.
 - Buttons send `level_start`, `level_complete`, `level_fail`, `resource` and a
   handled error with `track_error()`.
-- **Open the website** uses `link_url()`, so the website's web SDK joins the
+- **Open the website** uses `get_handoff_url()`, so the website's web SDK joins the
   browser to this player.
 - On Godot 4.5 or newer, engine and script errors are sent for you. After a
-  crash, the next launch sends `app_crash`. An automatic error has `source`
+  crash, the next launch sends `game_crash`. An automatic error has `source`
   `auto`; a `track_error()` call has `source` `manual`.
 
 ## Key: Publishable key
@@ -66,7 +66,7 @@ is allowed by default).
 
 ## How the SDK is installed
 
-`addons/manalens` is a copy of the addon from release `v0.4.1` of
+`addons/manalens` is a copy of the addon from release `v0.11.0` of
 [manalens-godot](https://github.com/manalens/manalens-godot) (MIT). The
 plugin is enabled in `project.godot`, which adds the `Manalens`
 autoload. In your own project, copy the same folder.
@@ -76,5 +76,5 @@ change the version here:
 
 ```bash
 rm -rf addons/manalens
-git -C path/to/manalens-godot archive v0.4.1 addons/manalens | tar -x -C .
+git -C path/to/manalens-godot archive v0.11.0 addons/manalens | tar -x -C .
 ```

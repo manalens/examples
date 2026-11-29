@@ -6,10 +6,10 @@ A small Unity project with the Manalens **Unity SDK**.
   `game_open` for you, and `session_end` at quit.
 - Buttons send `level_start`, `level_complete`, `level_fail`, `resource`, a
   handled error with `TrackError()` and `Identify()`.
-- **Open the website** uses `LinkUrl()`, so the website's web SDK joins the
+- **Open the website** uses `GetHandoffUrl()`, so the website's web SDK joins the
   browser to this player.
 - Unhandled exceptions and `Debug.LogError` are sent for you. After a crash,
-  the next launch sends `app_crash`. An automatic error has `source` `auto`;
+  the next launch sends `game_crash`. An automatic error has `source` `auto`;
   a `TrackError()` call has `source` `manual`.
 
 The game is one script, [Assets/Scripts/ExampleGame.cs](./Assets/Scripts/ExampleGame.cs).
@@ -75,14 +75,14 @@ itch.io (`*.itch.zone` is allowed by default).
 [Packages/manifest.json](./Packages/manifest.json) installs the package
 `dev.manalens.sdk` from its public repository,
 [manalens-unity](https://github.com/manalens/manalens-unity) (MIT), at the
-release tag `v0.4.1`:
+release tag `v0.11.0`:
 
 ```json
-"dev.manalens.sdk": "https://github.com/manalens/manalens-unity.git#v0.4.0"
+"dev.manalens.sdk": "https://github.com/manalens/manalens-unity.git#v0.11.0"
 ```
 
 Unity Package Manager needs Git on the `PATH` for a git URL. In your own
 project, use **Package Manager > + > Add package from git URL** with the same
-URL. Keep the `#v0.4.0` tag, so your build does not change when a new version
+URL. Keep the `#v0.11.0` tag, so your build does not change when a new version
 is released. The manifest also lists the Unity modules that the SDK and this
 example use: UnityWebRequest, IMGUI and JSON serialize.

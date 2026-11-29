@@ -98,7 +98,7 @@ steps.
 `package.json` installs the Node SDK from npm:
 
 ```json
-"@manalens/node": "^0.2.1"
+"@manalens/node": "^0.4.0"
 ```
 
 In your own project: `pnpm add @manalens/node`.

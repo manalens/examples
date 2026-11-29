@@ -137,8 +137,8 @@ public class ExampleGame : MonoBehaviour
 
     void OpenWebsite()
     {
-        // LinkUrl() adds mana_hid, so the website's web SDK joins this player.
-        Application.OpenURL(Manalens.LinkUrl(WebsiteUrl));
+        // GetHandoffUrl() adds mana_handoff, so the website's web SDK joins this player.
+        Application.OpenURL(Manalens.GetHandoffUrl(WebsiteUrl));
     }
 
     IEnumerator Demo()
@@ -157,14 +157,14 @@ public class ExampleGame : MonoBehaviour
         GetCoins();
         ReportError();
         Manalens.Identify(player, new Dictionary<string, object> { ["plan"] = "free" });
-        var link = Manalens.LinkUrl(WebsiteUrl);
+        var link = Manalens.GetHandoffUrl(WebsiteUrl);
         // Shutdown() sends session_end and flushes for at most QuitTimeoutSeconds.
         yield return Manalens.Shutdown();
         var left = Manalens.QueueSize;
         var json = "{"
             + $"\"anonymous_id\":\"{Manalens.AnonymousId}\",\"user_id\":\"{player}\",\"queue_left\":{left},"
             + $"\"sends_ok\":{sendsOk},\"events_sent\":{eventsSent},\"sends_failed\":{sendsFailed},"
-            + $"\"link_has_handoff\":{(link.Contains("mana_hid=") ? "true" : "false")}"
+            + $"\"link_has_handoff\":{(link.Contains("mana_handoff=") ? "true" : "false")}"
             + "}";
         Debug.Log("MANALENS_DEMO " + json);
         Application.Quit(left == 0 && sendsFailed == 0 && sendsOk > 0 ? 0 : 1);
@@ -183,7 +183,7 @@ public class ExampleGame : MonoBehaviour
             if (GUILayout.Button("Get coins (resource)")) GetCoins();
             if (GUILayout.Button("Report an error")) ReportError();
             if (GUILayout.Button("Sign in (identify)")) SignIn();
-            if (GUILayout.Button("Open the website (LinkUrl)")) OpenWebsite();
+            if (GUILayout.Button("Open the website (GetHandoffUrl)")) OpenWebsite();
         }
         GUILayout.EndArea();
     }
