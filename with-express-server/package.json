@@ -12,7 +12,7 @@
     "check": "pnpm run typecheck && pnpm run test"
   },
   "dependencies": {
-    "@manalens/node": "^0.2.1",
+    "@manalens/node": "^0.4.0",
     "express": "^5.1.0"
   },
   "devDependencies": {

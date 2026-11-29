@@ -21,7 +21,9 @@ extends Node
 ## Errors: `track_error()` sends an `error` event. On Godot 4.5+ the SDK also
 ## sends engine and script errors (`capture_engine_errors`). When the last run
 ## ended without a normal exit (a crash or a killed process), the next launch
-## sends `app_crash` in that old session.
+## sends `game_crash` in that old session. A main thread that is stuck for
+## `hang_threshold_seconds` (5 s) is sent as an `error` with `error_type`
+## `game_hang`; a crash after it has `hang_message_id`.
 
 signal flushed(sent: int, ok: bool)
 ## Events were dropped and will never be sent. `status` is the HTTP status
@@ -39,9 +41,20 @@ signal send_failed(status: int, dropped: int)
 signal steam_linked(linked: bool, status: int, code: String)
 
 const LIBRARY_NAME := "Manalens Godot SDK"
-const LIBRARY_VERSION := "0.4.1"
+const LIBRARY_VERSION := "0.11.0"
 const CONFIG_PATH := "user://manalens.cfg"
 const QUEUE_PATH := "user://manalens_queue.json"
+## The hang that the watchdog thread saw while the main thread was stuck
+## (P-2833). The main thread sends it when it recovers; when the game was
+## killed during the hang, the next launch sends it.
+const HANG_PATH := "user://manalens_hang.json"
+## A hang is not counted in the first frames after init() (a long first load).
+const HANG_WARMUP_FRAMES := 10
+## The watchdog checks the heartbeat this often (at most).
+const HANG_POLL_MS := 250
+## The smallest and the largest hang_threshold_seconds (0 turns detection off).
+const MIN_HANG_THRESHOLD_S := 1.0
+const MAX_HANG_THRESHOLD_S := 60.0
 ## Written by set_consent(false). While it exists the SDK records nothing,
 ## whatever the config file says (fail closed if that file is lost or damaged).
 const OPTOUT_PATH := "user://manalens_optout"
@@ -63,6 +76,9 @@ const AUTO_IDENTIFY := ["steam"]
 ## GodotSteam may start Steam after the SDK. Try again on the flush timer this
 ## many times (about one minute with the default flush interval).
 const AUTO_IDENTIFY_TRIES := 6
+## context.app.store_app_id: the store's app ID of this build, only digits, at
+## most this many characters (a Steam App ID such as "1234560").
+const STORE_APP_ID_MAX := 10
 ## Protected traits (P-2814): only a server with the secret key may set them.
 ## The collector drops them from game events, so traits() does not send them.
 const PROTECTED_TRAITS := ["email", "itch_user_id", "stripe_customer_id", "paddle_customer_id"]
@@ -72,6 +88,10 @@ const STEAM_TICKET_IDENTITY := "manalens"
 const LINK_MAX_RETRY_AFTER_S := 60.0
 ## Steam's k_EResultOK in the get_ticket_for_web_api signal.
 const STEAM_RESULT_OK := 1
+## steam_link waits this long after the first accepted batch of the launch,
+## so the collector has stored the install's events before the link: the
+## server trusts a link only when the install has its own events before it.
+const STEAM_LINK_DELAY_S := 20.0
 ## Project Settings > Manalens (publishable_key, endpoint, auto_init, ...).
 const Settings := preload("res://addons/manalens/settings.gd")
 const SEVERITIES := ["debug", "info", "warning", "error", "critical"]
@@ -93,7 +113,7 @@ const MAX_STRING := 1024
 const MAX_PROPERTY_KEYS := 50
 const MAX_PROPERTY_BYTES := 8 * 1024
 ## Identity handoff (P-2523): the URL parameter that the web SDK reads.
-const HANDOFF_PARAM := "mana_hid"
+const HANDOFF_PARAM := "mana_handoff"
 
 var _options := {
 	## false: the SDK sends nothing, writes no files and keeps no ID. Use
@@ -106,6 +126,12 @@ var _options := {
 	"app_version": "",
 	"build": "",
 	"storefront": "",
+	## The store's app ID of this build (P-2905), as text: only digits, at
+	## most 10 (a Steam App ID such as "1234560"). A demo has its own Steam
+	## App ID, so Manalens can tell the demo from the full game. Empty: read
+	## from Steam (GodotSteam getAppID()) when the addon is present and Steam
+	## is running. A value here wins. Another value is ignored.
+	"store_app_id": "",
 	## Empty: detected from OS.get_name(). Set it for a console build (a
 	## console port of Godot): ps5, xbox_series, xbox_one, switch or switch2.
 	"platform": "",
@@ -116,9 +142,11 @@ var _options := {
 	"auto_identify": "",
 	## true: after consent, link the Steam account once per launch (P-2815):
 	## the SDK asks GodotSteam for a Web API ticket with the identity
-	## "manalens" and posts it to <api_endpoint>/v0/link. Needs the GodotSteam
-	## addon and a running Steam client; without them it does nothing. Off by
-	## default. See link_steam().
+	## "manalens" and posts it to <api_endpoint>/v0/link. It waits until the
+	## first event batch of the launch was accepted, plus 20 seconds, so the
+	## install's events are stored before the link (only then does the link
+	## merge installs). Needs the GodotSteam addon and a running Steam client;
+	## without them it does nothing. Off by default. See link_steam().
 	"steam_link": false,
 	## The API URL for link_steam(). Empty: the endpoint with an `events.`
 	## host changed to `api.` (https://events.manalens.dev gives
@@ -139,10 +167,21 @@ var _options := {
 	"capture_warnings": false,
 	## Automatic errors in one session; track_error() calls do not count.
 	"max_auto_errors_per_session": 50,
+	## Desktop: add the engine's crash backtrace (from the rotated log file)
+	## to game_crash at the next launch. Needs file logging (on by default).
+	"capture_crash_stacks": true,
+	## Hang detection (P-2833): a watchdog thread sends an `error` with
+	## `error_type` `game_hang` when one frame takes longer than this many
+	## seconds (the main thread is stuck). 0 turns it off; other values are
+	## clamped to 1 to 60 s. Not counted while
+	## the game is unfocused or paused by the OS, in the first frames after
+	## init(), in a run from the editor with the debugger on, on web, and on a
+	## quiet server build.
+	"hang_threshold_seconds": 5.0,
 	## A dedicated server build (the `dedicated_server` feature tag, or the
 	## headless display server) is not a player. false (default): on a server
 	## build the SDK sends no game_open, session_start, session_end or
-	## app_crash, so the server does not count as an install or a
+	## game_crash, so the server does not count as an install or a
 	## session. track() and identify() still work. true: a server build sends
 	## them as a client does.
 	"track_server_builds": false,
@@ -151,6 +190,13 @@ var _options := {
 var _initialized := false
 ## true on a server build without track_server_builds: no automatic client events.
 var _server_quiet := false
+var _device := ""  # context.app.device: "steam_deck" when Steam sets SteamDeck=1; read once in init()
+## context.screen and context.system (P-2893): coarse device details, read
+## once in init(). Unknown values are left out; an empty object is left out.
+var _screen := {}
+var _system := {}
+var _store_app_id := ""  # context.app.store_app_id: the option, or the Steam App ID
+var _store_app_id_tries := 0  # reads of the Steam App ID left in this launch
 ## true when init() ran with enabled = false: every call is a no-op.
 var _disabled := false
 ## The config file exists but could not be read: it may hold an opt-out, so
@@ -185,6 +231,8 @@ var _deferred_traits := {}  # traits() before consent, merged
 var _warned_protected_traits := false
 var _steam_link_tries := 0  # steam_link attempts left in this launch
 var _steam_link_done := false  # steam_link: the automatic link ran in this launch
+var _first_batch_accepted := false  # a batch got a 2xx in this launch
+var _steam_link_ready := false  # steam_link: STEAM_LINK_DELAY_S passed after the first accepted batch
 var _link_in_flight := false  # a ticket request or a link request is running
 var _steam_link_pending = null  # link_steam() before consent: a ticket, or true to ask Steam
 var _steam_ticket_handle := 0  # the GodotSteam ticket that the SDK waits for
@@ -204,16 +252,39 @@ var _error_times: Array = []  # ticks (ms) of the errors sent in the last 10 s
 var _auto_errors := 0  # automatic errors sent in this session
 var _errors_dropped := 0  # errors the limits dropped in this session
 var _error_logger = null  # error_logger.gd instance (Godot 4.5+)
+## Hang detection. The fields under "_hang_mutex" are shared with the watchdog
+## thread; the main thread writes the heartbeat once per frame.
+var _hang_thread: Thread = null
+var _hang_mutex := Mutex.new()
+var _hang_stop := false  # under _hang_mutex
+var _hang_beat := 0  # under _hang_mutex: ticks (ms) of the last frame
+var _hang_armed := false  # under _hang_mutex: focused, identity on, warm-up done
+var _hang_threshold_ms := 0  # set before the thread starts
+## Tests only: a threshold in ms below MIN_HANG_THRESHOLD_S, used when > 0.
+var _hang_test_threshold_ms := 0
+var _hang_marker := {}  # under _hang_mutex: the hang of this stuck period, or {}
+var _hang_next_id := ""  # under _hang_mutex: the message_id of the next hang
+var _hang_clock := 0.0  # under _hang_mutex: _now() minus ticks in seconds
+var _hang_session := ""  # under _hang_mutex: the session of the heartbeat
+var _hang_crumbs := ""  # under _hang_mutex: the breadcrumbs of the heartbeat
+var _hang_frames := 0  # frames since init (main thread)
 var _number_re := RegEx.create_from_string("0x[0-9A-Fa-f]+|\\d+")
 var _quoted_re := RegEx.create_from_string("\"[^\"]*\"|'[^']*'")
+var _frame_re := RegEx.create_from_string("^\\[\\d+\\]\\s")
+var _signal_re := RegEx.create_from_string("signal (\\d+)")
+var _source_line_re := RegEx.create_from_string("\\.(cpp|h|c|mm):\\d+")
+## Removed from a frame for the crash fingerprint: the index, addresses,
+## offsets, and line numbers.
+var _frame_noise_re := RegEx.create_from_string("^\\[\\d+\\]\\s*|0x[0-9A-Fa-f]+|\\b[0-9A-Fa-f]{6,}\\b|\\+\\s*[0-9A-Fa-fx]+|:\\d+")
 
 
 # Public API ------------------------------------------------------------------
 
 ## Start the SDK. Keys: publishable_key, endpoint (required); enabled, app_version, build,
-## storefront, platform, auto_identify, consent_required, flush_interval_s, flush_at, max_queue,
+## storefront, store_app_id, platform, auto_identify, consent_required, flush_interval_s, flush_at, max_queue,
 ## handle_quit, quit_timeout_s, capture_engine_errors, capture_warnings,
-## max_auto_errors_per_session, track_server_builds, debug. The values of Project Settings >
+## max_auto_errors_per_session, capture_crash_stacks, hang_threshold_seconds,
+## track_server_builds, debug. The values of Project Settings >
 ## Manalens apply first; the options override them. With a key in Project
 ## Settings and auto_init on, the autoload calls init({}) itself at the end of
 ## the first frame, unless your code called init() before.
@@ -259,10 +330,18 @@ func init(options: Dictionary = {}) -> void:
 		_options.auto_identify = ""
 	_auto_identify_tries = AUTO_IDENTIFY_TRIES if String(_options.auto_identify) != "" else 0
 	_steam_link_tries = AUTO_IDENTIFY_TRIES if bool(_options.steam_link) else 0
+	_store_app_id = _store_app_id_option()
+	_store_app_id_tries = 0 if _store_app_id != "" else AUTO_IDENTIFY_TRIES
+	_try_store_app_id()
 	_initialized = true
+	# Steam sets SteamDeck=1 on a Steam Deck (SteamOS or Windows). platform does not change.
+	_device = "steam_deck" if OS.get_environment("SteamDeck") == "1" else ""
+	var details := device_details(_read_device())
+	_screen = details.screen
+	_system = details.system
 	_server_quiet = is_server_build() and not bool(_options.track_server_builds)
 	if _server_quiet:
-		print("Manalens: server build (dedicated_server or headless); no game_open, session or app_crash events. Set track_server_builds to send them")
+		print("Manalens: server build (dedicated_server or headless); no game_open, session or game_crash events. Set track_server_builds to send them")
 	_web_storage = OS.has_feature("web") and _web_storage_available()
 	if _web_storage:
 		var text = _store_read(CONFIG_PATH)
@@ -302,6 +381,7 @@ func init(options: Dictionary = {}) -> void:
 		_install_error_logger()
 	if _identity_allowed():
 		_start_identity()
+	_start_hang_watch()
 
 
 ## true in a dedicated server build: the `dedicated_server` feature tag, or the
@@ -456,10 +536,11 @@ func link_steam(ticket: PackedByteArray = PackedByteArray()) -> void:
 		_send_link(ticket.hex_encode())
 
 
-## steam_link = true: once per launch, after consent, when Steam runs. Tried
+## steam_link = true: once per launch, after consent, when Steam runs, and
+## STEAM_LINK_DELAY_S after the first accepted batch of the launch. Tried
 ## again on the flush timer: the game may start Steam after the SDK.
 func _try_steam_link() -> void:
-	if _steam_link_tries <= 0 or _steam_link_done or not _identity_active or _server_quiet:
+	if _steam_link_tries <= 0 or _steam_link_done or not _steam_link_ready or not _identity_active or _server_quiet:
 		return
 	_steam_link_tries -= 1
 	if not Engine.has_singleton("Steam"):
@@ -469,6 +550,11 @@ func _try_steam_link() -> void:
 		return  # Steam is not running yet.
 	_steam_link_tries = 0
 	_request_steam_ticket()
+
+
+func _on_steam_link_ready() -> void:
+	_steam_link_ready = true
+	_try_steam_link()
 
 
 func _request_steam_ticket() -> void:
@@ -652,11 +738,22 @@ func set_consent(granted: bool) -> void:
 	if _store_exists(QUEUE_PATH):
 		_store_remove(QUEUE_PATH)
 	_clear_error_history()
+	_hang_mutex.lock()
+	_hang_armed = false
+	_hang_marker = {}
+	_hang_session = ""
+	_hang_crumbs = ""
+	if FileAccess.file_exists(HANG_PATH):
+		DirAccess.remove_absolute(HANG_PATH)
+	_hang_mutex.unlock()
 
 
 ## Event names and error counts of the old player must never reach a later error.
 func _clear_error_history() -> void:
 	_breadcrumbs.clear()
+	_hang_mutex.lock()
+	_hang_crumbs = ""
+	_hang_mutex.unlock()
 	_error_seen.clear()
 	_error_times.clear()
 	_errors_dropped = 0
@@ -724,16 +821,17 @@ func get_anonymous_id() -> String:
 	return _anonymous_id
 
 
-## Add this install's handoff parameter to a website URL before the game opens
-## it, so the website joins the browser to this player without identify():
+## Make a link to your website that keeps this player. The website joins the
+## browser to this player without identify():
 ##
-##   OS.shell_open(Manalens.link_url("https://example.com/wiki"))
+##   OS.shell_open(Manalens.get_handoff_url("https://example.com/wiki"))
 ##
-## The parameter is `mana_hid=<anonymous ID>.<unix seconds>`. The website's
-## Manalens SDK removes it from the address bar, and the collector
-## accepts it for 10 minutes. Before consent (or before init) the URL is
-## returned unchanged.
-func link_url(url: String) -> String:
+## The SDK adds `mana_handoff=<anonymous ID>.<unix seconds>` to the URL. The
+## value holds the current time and the link works for 10 minutes, so call this
+## when the player clicks, not earlier. The website's Manalens SDK removes the
+## parameter from the address bar. Before consent (or before init, or without
+## an anonymous ID) the URL is returned unchanged.
+func get_handoff_url(url: String) -> String:
 	if not _identity_active or _anonymous_id == "":
 		return url
 	var fragment := ""
@@ -770,6 +868,10 @@ func _notification(what: int) -> void:
 				_closing = true
 				_close()
 		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED:
+			# No hang while the game is in the background: the OS may stop its frames.
+			_hang_mutex.lock()
+			_hang_armed = false
+			_hang_mutex.unlock()
 			if _identity_active:
 				_focused = false
 				_last_activity_at = _now()
@@ -777,6 +879,9 @@ func _notification(what: int) -> void:
 				_save_queue()
 				flush()
 		NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED:
+			_hang_mutex.lock()
+			_hang_beat = Time.get_ticks_msec()  # Count a hang from now, not from the focus loss.
+			_hang_mutex.unlock()
 			if _identity_active:
 				_focused = true
 				# Only an open session: after shutdown() the next event starts a new one.
@@ -792,6 +897,7 @@ func _close() -> void:
 
 
 func _exit_tree() -> void:
+	_stop_hang_watch()
 	if _error_logger != null:
 		OS.remove_logger(_error_logger)
 		_error_logger = null
@@ -856,6 +962,7 @@ func _on_tick() -> void:
 	# Only an open one: during shutdown() a tick must not start a new session.
 	if _focused and _session_id != "":
 		_touch()
+	_try_store_app_id()
 	_try_auto_identify()
 	_try_steam_link()
 	_save_session()
@@ -897,23 +1004,34 @@ func _start_identity() -> void:
 		_session_id = previous
 		_session_started_at = float(_cfg.get_value("session", "started_at", now))
 		_last_activity_at = float(_cfg.get_value("session", "last_activity_at", _session_started_at))
+		# A hang that the game never recovered from (it was killed while
+		# stuck), else the last hang of the session that ended: game_crash
+		# links to it.
+		var hang_id := _send_saved_hang()
+		if hang_id == "":
+			hang_id = String(_cfg.get_value("session", "hang_message_id", ""))
 		# No normal exit and the game had focus: count it as a crash (as the
 		# Sentry "abnormal" session). A game the OS closed in the background
 		# is not a crash. On web a closed or reloaded tab has no quit event,
 		# so every relaunch would look like a crash: no crash detection there.
 		if not _server_quiet and not bool(_cfg.get_value("session", "exited", false)) and bool(_cfg.get_value("session", "focused", true)) and _platform() != "web":
 			var crash := {"previous_session_id": previous}
+			if hang_id != "":
+				crash["hang_message_id"] = hang_id
 			for key in ["build", "app_version"]:
 				var value := String(_cfg.get_value("session", key, ""))
 				if value != "":
 					crash["previous_" + key] = value
-			_enqueue(_build("track", "app_crash", crash, _last_activity_at))
+			crash.merge(_crash_stack(_session_started_at))
+			_enqueue(_build("track", "game_crash", crash, _last_activity_at))
 		_end_session(_last_activity_at)
+	elif _store_exists(HANG_PATH):
+		_store_remove(HANG_PATH)  # The hang of a session that is gone.
 	_start_session(now)
 	if not _server_quiet:
 		_enqueue(_build("track", "game_open", {"is_first_open": first_open, "first_open_at": String(_cfg.get_value("identity", "first_open_at", _iso(now)))}))
 	_save_cfg()
-	# Write game_open (the install signal) and app_crash to disk before
+	# Write game_open (the install signal) and game_crash to disk before
 	# any send: a process killed before the next save would lose them.
 	_save_queue()
 	if _deferred_identify != null:
@@ -974,6 +1092,61 @@ func _steam_id() -> String:
 	if (typeof(id) != TYPE_INT and typeof(id) != TYPE_STRING) or String.num_int64(int(id)) == "0":
 		return ""
 	return String.num_int64(int(id))
+
+
+## The store_app_id option as text, or "" when it is empty or not valid.
+## A number is accepted as well as text.
+func _store_app_id_option() -> String:
+	var value = _options.store_app_id
+	var text := ""
+	if typeof(value) == TYPE_INT:
+		text = String.num_int64(value)
+	elif typeof(value) == TYPE_STRING or typeof(value) == TYPE_STRING_NAME:
+		text = String(value).strip_edges()
+	elif value != null:
+		text = "?"
+	if text != "" and not valid_store_app_id(text):
+		push_warning("Manalens: store_app_id must be 1 to %d digits (a Steam App ID); ignored" % STORE_APP_ID_MAX)
+		text = ""
+	return text
+
+
+## No store_app_id option: read the Steam App ID of this build (GodotSteam
+## getAppID(), SteamUtils()->GetAppID()). Needs the GodotSteam addon and a
+## running Steam client; without them it does nothing. The game may start
+## Steam after the SDK: tried again on the flush timer, as auto_identify.
+## Only the App ID is read.
+func _try_store_app_id() -> void:
+	if _store_app_id_tries <= 0 or _store_app_id != "":
+		return
+	_store_app_id_tries -= 1
+	if not Engine.has_singleton("Steam"):
+		_store_app_id_tries = 0  # No GodotSteam addon: nothing to do.
+		return
+	var steam: Object = Engine.get_singleton("Steam")
+	if steam == null or not steam.has_method("getAppID"):
+		_store_app_id_tries = 0
+		return
+	if steam.has_method("isSteamRunning") and not bool(steam.call("isSteamRunning")):
+		return
+	var id = steam.call("getAppID")
+	if typeof(id) != TYPE_INT or int(id) <= 0:
+		return  # 0: Steam is not started yet.
+	var text := String.num_int64(int(id))
+	if valid_store_app_id(text):
+		_store_app_id = text
+		_store_app_id_tries = 0
+
+
+## true when the text can be context.app.store_app_id: 1 to 10 ASCII digits.
+static func valid_store_app_id(text: String) -> bool:
+	if text.length() < 1 or text.length() > STORE_APP_ID_MAX:
+		return false
+	for i in text.length():
+		var code := text.unicode_at(i)
+		if code < 48 or code > 57:
+			return false
+	return true
 
 
 ## The user ID of auto_identify: "steam_" and the SHA-256 (hex) of
@@ -1165,6 +1338,10 @@ func _context() -> Dictionary:
 	for key in ["app_version", "build", "storefront"]:
 		if String(_options[key]) != "":
 			app[key] = String(_options[key])
+	if _device != "":
+		app["device"] = _device
+	if _store_app_id != "":
+		app["store_app_id"] = _store_app_id
 	var context := {
 		"app": app,
 		"locale": OS.get_locale().replace("_", "-").left(32),
@@ -1176,7 +1353,147 @@ func _context() -> Dictionary:
 	var offset := int(Time.get_time_zone_from_system().get("bias", 9999))
 	if offset >= -720 and offset <= 840:
 		context["utc_offset"] = offset
+	if not _screen.is_empty():
+		context["screen"] = _screen.duplicate()
+	if not _system.is_empty():
+		context["system"] = _system.duplicate()
 	return context
+
+
+## The raw device values from the engine. Headless and web builds give empty
+## strings or 0 for some of them; device_details() leaves those out. The
+## fixture SDK overrides this with fixed values.
+func _read_device() -> Dictionary:
+	var size := Vector2i.ZERO
+	if DisplayServer.get_name() != "headless":
+		size = DisplayServer.screen_get_size(DisplayServer.get_primary_screen())
+	var memory = OS.get_memory_info().get("physical", -1)
+	return {
+		"screen_width": size.x,
+		"screen_height": size.y,
+		"os_name": OS.get_name(),
+		"os_version": OS.get_version(),
+		"gpu": RenderingServer.get_video_adapter_name(),
+		"cpu_cores": OS.get_processor_count(),
+		"memory_bytes": int(memory) if typeof(memory) in [TYPE_INT, TYPE_FLOAT] else -1,
+	}
+
+
+## The bands of logical processors and of memory in GB (sdks/SPEC.md
+## "Device details"). The SDK sends the largest band that is not more than
+## the value.
+const CPU_CORES_BANDS := [1, 4, 6, 8, 12, 16]
+const MEMORY_GB_BANDS := [1, 4, 8, 12, 16, 24, 32, 64]
+
+
+## Cleans raw device values into {"screen": {...}, "system": {...}}. The
+## values are coarse so that they cannot help to fingerprint a player:
+## os_version is the major version only (major_os_version), the gpu name is
+## trimmed and cut to 128 characters, cpu_cores and memory_gb are bands
+## (memory: physical bytes / 1024^3, rounded, then the band). Screen sizes 1
+## to 100000. No CPU name. Any other value is left out.
+static func device_details(raw: Dictionary) -> Dictionary:
+	var screen := {}
+	var width := _int_in(raw.get("screen_width"), 1, 100000)
+	var height := _int_in(raw.get("screen_height"), 1, 100000)
+	if width > 0 and height > 0:
+		screen["width"] = width
+		screen["height"] = height
+	var system := {}
+	var os_name = raw.get("os_name", "")
+	var os_version = raw.get("os_version", "")
+	if typeof(os_name) in [TYPE_STRING, TYPE_STRING_NAME] and typeof(os_version) in [TYPE_STRING, TYPE_STRING_NAME]:
+		var major := major_os_version(String(os_name), String(os_version))
+		if major != "":
+			system["os_version"] = major
+	var gpu = raw.get("gpu")
+	if typeof(gpu) == TYPE_STRING or typeof(gpu) == TYPE_STRING_NAME:
+		var text := _no_controls(String(gpu)).strip_edges().left(128).strip_edges()
+		if text != "":
+			system["gpu"] = text
+	var cores := cpu_cores_band(_int_in(raw.get("cpu_cores"), 1, 1 << 30))
+	if cores > 0:
+		system["cpu_cores"] = cores
+	var bytes = raw.get("memory_bytes")
+	if (typeof(bytes) == TYPE_INT or typeof(bytes) == TYPE_FLOAT) and bytes > 0:
+		var memory := memory_gb_band(float(bytes) / 1073741824.0)
+		if memory > 0:
+			system["memory_gb"] = memory
+	return {"screen": screen, "system": system}
+
+
+## The major OS version (sdks/SPEC.md "Device details") from OS.get_name()
+## and OS.get_version(), or "" when the version does not give a match.
+## Windows: a build (the third number, "10.0.22631") of 22000 or more is
+## "11", else the first number. macOS: the first number, or the first two
+## when the first is 10 ("10.15"). Linux: the first two numbers of the
+## kernel ("6.5.0-41-generic" is "6.5"). Others: the first number.
+static func major_os_version(os_name: String, version: String) -> String:
+	var found := RegEx.create_from_string("^\\d+(?:\\.\\d+)*").search(version.strip_edges())
+	if found == null:
+		return ""
+	var parts := found.get_string().split(".")
+	var major := ""
+	match os_name:
+		"Windows":
+			major = "11" if parts.size() >= 3 and parts[2].length() <= 9 and int(parts[2]) >= 22000 else parts[0]
+		"macOS":
+			major = parts[0] + "." + parts[1] if parts[0] == "10" and parts.size() >= 2 else parts[0]
+		"Linux":
+			major = parts[0] + "." + parts[1] if parts.size() >= 2 else ""
+		_:
+			major = parts[0]
+	if RegEx.create_from_string("^[0-9]{1,5}(\\.[0-9]{1,3})?$").search(major) == null:
+		return ""
+	return major
+
+
+## The band of logical processors: the largest of 1, 4, 6, 8, 12, 16 that is
+## not more than count. 0: unknown.
+static func cpu_cores_band(count: int) -> int:
+	return _band(count, CPU_CORES_BANDS)
+
+
+## The band of memory: gb rounded to the nearest GB, then the largest of 1,
+## 4, 8, 12, 16, 24, 32, 64 that is not more than it. 0: unknown (also when it
+## rounds to 0).
+static func memory_gb_band(gb: float) -> int:
+	if is_nan(gb) or gb <= 0.0:
+		return 0
+	var rounded := roundf(gb)
+	if rounded >= 64.0:
+		return 64
+	return _band(int(rounded), MEMORY_GB_BANDS)
+
+
+static func _band(value: int, bands: Array) -> int:
+	if value < 1:
+		return 0
+	var band: int = bands[0]
+	for b in bands:
+		if b <= value:
+			band = b
+	return band
+
+
+## Control characters (below U+0020, and U+007F to U+009F) become spaces.
+static func _no_controls(text: String) -> String:
+	var out := ""
+	for index in text.length():
+		var code := text.unicode_at(index)
+		out += " " if code < 32 or (code >= 127 and code <= 159) else text[index]
+	return out
+
+
+## value as an int when it is a whole number from low to high, else -1.
+static func _int_in(value, low: int, high: int) -> int:
+	if typeof(value) != TYPE_INT and typeof(value) != TYPE_FLOAT:
+		return -1
+	if typeof(value) == TYPE_FLOAT and (is_nan(value) or value != floor(value)):
+		return -1
+	if value < low or value > high:
+		return -1
+	return int(value)
 
 
 ## Queues an event after before_send. Returns false when before_send dropped it.
@@ -1192,6 +1509,10 @@ func _enqueue(entry: Dictionary) -> bool:
 		_breadcrumbs.append(name)
 		if _breadcrumbs.size() > BREADCRUMBS:
 			_breadcrumbs.pop_front()
+		if _hang_thread != null:
+			_hang_mutex.lock()
+			_hang_crumbs = ",".join(_breadcrumbs).right(MAX_STRING)
+			_hang_mutex.unlock()
 	_queue.append(entry)
 	var overflow := _queue.size() - int(_options.max_queue)
 	if overflow > 0:
@@ -1377,6 +1698,10 @@ func _on_request_completed(result: int, code: int, headers: PackedStringArray, _
 	var rejected := result == HTTPRequest.RESULT_SUCCESS and code >= 400 and code < 500 and code != 408 and code != 429
 	if ok:
 		_batch_limit = 0
+		if not _first_batch_accepted:
+			_first_batch_accepted = true
+			if _steam_link_tries > 0:
+				_link_after(STEAM_LINK_DELAY_S, _on_steam_link_ready)
 	if ok or rejected:
 		var sent := {}
 		for id in _in_flight:
@@ -1462,11 +1787,14 @@ func _install_error_logger() -> void:
 	set_process(true)
 
 
-func _record_error(message: String, options: Dictionary, source: String) -> void:
+## Returns the message_id of the queued error, or "" when it was dropped.
+## `at`, `message_id` and `touch` are for hangs (P-2833): the time and the ID
+## that the watchdog saved, and no session activity at the next launch.
+func _record_error(message: String, options: Dictionary, source: String, at := -1.0, message_id := "", touch := true) -> String:
 	if not _initialized or not _identity_active:
 		if source == SOURCE_MANUAL:
 			_ready_to_record()  # Warns before init().
-		return
+		return ""
 	var severity := String(options.get("severity", "error"))
 	if not SEVERITIES.has(severity):
 		severity = "error"
@@ -1498,15 +1826,23 @@ func _record_error(message: String, options: Dictionary, source: String) -> void
 	props.merge(_scalars(options.get("properties", {}) if typeof(options.get("properties")) == TYPE_DICTIONARY else {}), false)
 	if not _error_allowed(String(props.fingerprint), source):
 		_errors_dropped += 1
-		return
-	_touch()
+		return ""
+	if touch:
+		_touch()
+	var entry := _build("track", "error", props, at)
+	if message_id != "":
+		entry.event["message_id"] = message_id
+	var app = options.get("app")
+	if typeof(app) == TYPE_DICTIONARY:
+		entry.event.context.app.merge(app, true)
 	# before_send runs in _enqueue, after the fingerprint and the limits.
-	if not _enqueue(_build("track", "error", props)):
-		return
+	if not _enqueue(entry):
+		return ""
 	if source == SOURCE_AUTO:
 		_auto_errors += 1
 	# Keep the error on disk now: a crash can follow it.
 	_save_queue()
+	return String(entry.event.message_id)
 
 
 ## The limits. Manual errors skip only the per-session cap.
@@ -1538,6 +1874,300 @@ func _fingerprint(error_type: String, message: String, file: String, function: S
 	return basis.sha1_text().left(16)
 
 
+# Hang detection (P-2833) -----------------------------------------------------
+# A watchdog thread checks the heartbeat that the main thread writes once per
+# frame (SceneTree.process_frame, which runs also while the tree is paused).
+# When the heartbeat is older than hang_threshold_seconds, the main thread is
+# stuck: the watchdog writes the hang to HANG_PATH at once, because the player
+# may kill the game before it recovers. Godot cannot read the stack of the main
+# thread from another thread, so a hang has no stack. The watchdog reads and
+# writes only the _hang_* fields under _hang_mutex and its own file.
+
+func _start_hang_watch() -> void:
+	var threshold := float(_options.hang_threshold_seconds)
+	if threshold <= 0.0 or _thread_unsafe_for_hangs():
+		return
+	threshold = clampf(threshold, MIN_HANG_THRESHOLD_S, MAX_HANG_THRESHOLD_S)
+	_hang_threshold_ms = _hang_test_threshold_ms if _hang_test_threshold_ms > 0 else int(threshold * 1000.0)
+	_hang_frames = 0
+	_hang_mutex.lock()
+	_hang_stop = false
+	_hang_armed = false
+	_hang_beat = Time.get_ticks_msec()
+	_hang_next_id = _random_uuid()
+	_hang_clock = _now() - _hang_beat / 1000.0
+	_hang_session = _session_id
+	_hang_mutex.unlock()
+	get_tree().process_frame.connect(_hang_frame)
+	_hang_thread = Thread.new()
+	_hang_thread.start(_hang_watch)
+
+
+## No watchdog on web (no threads in most exports, and no game_crash), on a
+## quiet server build (no game_crash), and in a run from the editor with the
+## debugger on (a breakpoint stops the main thread).
+func _thread_unsafe_for_hangs() -> bool:
+	return _platform() == "web" or _server_quiet or EngineDebugger.is_active()
+
+
+func _stop_hang_watch() -> void:
+	if _hang_thread == null:
+		return
+	_hang_mutex.lock()
+	_hang_stop = true
+	_hang_mutex.unlock()
+	_hang_thread.wait_to_finish()
+	_hang_thread = null
+	if get_tree() != null and get_tree().process_frame.is_connected(_hang_frame):
+		get_tree().process_frame.disconnect(_hang_frame)
+
+
+## The heartbeat (main thread, once per frame).
+func _hang_frame() -> void:
+	var now := Time.get_ticks_msec()
+	_hang_frames += 1
+	_hang_mutex.lock()
+	var marker := _hang_marker
+	var started := _hang_beat
+	_hang_beat = now
+	_hang_marker = {}
+	_hang_armed = _identity_active and _focused and not _closing and _hang_frames > HANG_WARMUP_FRAMES
+	_hang_session = _session_id
+	_hang_clock = _now() - now / 1000.0
+	if not marker.is_empty():
+		_hang_next_id = _random_uuid()
+	_hang_mutex.unlock()
+	if not marker.is_empty():
+		_record_recovered_hang(marker, now - started)
+
+
+## The main thread is back after a hang: send it once, with its duration.
+func _record_recovered_hang(marker: Dictionary, duration_ms: int) -> void:
+	# Seconds with one decimal (6.2), as in the other SDKs.
+	var duration_s := roundf(duration_ms / 100.0) / 10.0
+	var id := _record_error(_hang_message(duration_s), {
+		"severity": "error",
+		"error_type": "game_hang",
+		"handled": false,
+		"properties": {"hang_duration_s": duration_s},
+	}, SOURCE_AUTO, float(marker.started_at), String(marker.message_id))
+	if id != "" and _session_id != "":
+		# A crash later in this session links to this hang.
+		_cfg.set_value("session", "hang_message_id", id)
+		_save_session()
+	# Remove the saved hang only now: the error is in the queue file. Keep the
+	# file of a newer hang that started since.
+	_hang_mutex.lock()
+	if _hang_marker.is_empty() and _store_exists(HANG_PATH):
+		_store_remove(HANG_PATH)
+	_hang_mutex.unlock()
+
+
+## Next launch: the hang that the watchdog saved while the main thread was
+## stuck, and that it never recovered from. Returns its message_id, or "".
+func _send_saved_hang() -> String:
+	var text = _store_read(HANG_PATH)
+	if text == null:
+		return ""
+	_store_remove(HANG_PATH)
+	var marker = JSON.parse_string(String(text)) if text is String else null
+	if typeof(marker) != TYPE_DICTIONARY or String(marker.get("message_id", "")) == "":
+		return ""
+	var id := String(marker.message_id)
+	for entry in _queue:
+		if String(entry.event.get("message_id", "")) == id:
+			return id  # Already queued: the game recovered, then was killed.
+	var app := {}
+	for key in ["build", "app_version"]:
+		var value := String(_cfg.get_value("session", key, ""))
+		if value != "":
+			app[key] = value
+	var session := _session_id
+	if String(marker.get("session_id", "")) != "":
+		_session_id = String(marker.session_id)
+	var props := {}
+	if String(marker.get("breadcrumbs", "")) != "":
+		props["breadcrumbs"] = String(marker.breadcrumbs).right(MAX_STRING)
+	id = _record_error(_hang_message(float(marker.get("threshold_s", 0.0))), {
+		"severity": "error",
+		"error_type": "game_hang",
+		"handled": false,
+		"app": app,
+		"properties": props,
+	}, SOURCE_AUTO, float(marker.get("started_at", _last_activity_at)), id, false)
+	_session_id = session
+	return id
+
+
+## The text of every game_hang (the same as the web SDK): the real duration of a
+## hang that ended, the threshold of a hang that never ended.
+func _hang_message(seconds: float) -> String:
+	return "The main thread was blocked for %.1f s" % seconds
+
+
+## The watchdog thread. It never calls the SDK or the engine's scene tree.
+func _hang_watch() -> void:
+	var last_wake := Time.get_ticks_msec()
+	var poll := clampi(_hang_threshold_ms / 4, 10, HANG_POLL_MS)
+	while true:
+		OS.delay_msec(poll)
+		var now := Time.get_ticks_msec()
+		_hang_mutex.lock()
+		if _hang_stop:
+			_hang_mutex.unlock()
+			return
+		# This thread itself slept much longer than asked: the whole process was
+		# stopped (system sleep, a mobile app in the background). Not a hang.
+		if now - last_wake > poll * 4 + 1000:
+			_hang_beat = now
+		last_wake = now
+		if _hang_armed and _hang_marker.is_empty() and now - _hang_beat >= _hang_threshold_ms:
+			_hang_marker = {
+				"message_id": _hang_next_id,
+				"session_id": _hang_session,
+				"started_at": _hang_clock + _hang_beat / 1000.0,
+				"threshold_s": _hang_threshold_ms / 1000.0,
+				"breadcrumbs": _hang_crumbs,
+			}
+			# Write it now: the player may kill the game while it is stuck.
+			_write_hang_marker(JSON.stringify(_hang_marker))
+		_hang_mutex.unlock()
+
+
+## Watchdog thread, under _hang_mutex: a temp file, then a rename.
+func _write_hang_marker(text: String) -> void:
+	var tmp := HANG_PATH + ".tmp"
+	var file := FileAccess.open(tmp, FileAccess.WRITE)
+	if file == null:
+		return
+	file.store_string(text)
+	file.close()
+	DirAccess.rename_absolute(tmp, HANG_PATH)
+
+
+# Crash stacks (sdks/SPEC.md "Crash stacks") ------------------------------------
+
+const CRASH_LOG_TAIL_BYTES := 262144
+## The collector refuses a whole event with a property string over 1024 characters.
+const CRASH_STACK_MAX := 1024
+const CRASH_FINGERPRINT_FRAMES := 5
+## Signal numbers of the POSIX crash handlers. SIGBUS is 7 on Linux, 10 on macOS.
+const SIGNAL_NAMES := {4: "SIGILL", 5: "SIGTRAP", 6: "SIGABRT", 8: "SIGFPE", 11: "SIGSEGV"}
+
+
+## The crash data of the session that crashed, for game_crash: the engine's
+## crash handler writes a backtrace to the log, and Godot rotates that log
+## at the next launch (debug/file_logging). The SDK installs no crash handler.
+## Reads the newest rotated log written after `started_at`, at most once per
+## file. Returns {} when there is none, on mobile and web, or when
+## capture_crash_stacks is off.
+func _crash_stack(started_at: float) -> Dictionary:
+	if not bool(_options.capture_crash_stacks) or not _platform() in ["windows", "macos", "linux"]:
+		return {}
+	var path := _crash_log_path(started_at)
+	if path == "":
+		return {}
+	var modified := FileAccess.get_modified_time(path)
+	if String(_cfg.get_value("crash", "log", "")) == path and int(_cfg.get_value("crash", "log_time", 0)) == modified:
+		return {}  # Already sent.
+	_cfg.set_value("crash", "log", path)
+	_cfg.set_value("crash", "log_time", modified)
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {}
+	var length := file.get_length()
+	file.seek(maxi(0, length - CRASH_LOG_TAIL_BYTES))
+	var text := file.get_buffer(length - file.get_position()).get_string_from_utf8()
+	file.close()
+	return _parse_crash_log(text)
+
+
+## The newest rotated log file (godot<time>.log next to the current log)
+## changed at or after `started_at`, or "".
+func _crash_log_path(started_at: float) -> String:
+	var current := String(ProjectSettings.get_setting_with_override("debug/file_logging/log_path"))
+	if current == "":
+		return ""
+	var dir := current.get_base_dir()
+	var stem := current.get_file().get_basename()
+	var ext := current.get_extension()
+	var best := ""
+	var best_time := 0
+	for name in DirAccess.get_files_at(dir):
+		if name == current.get_file() or not name.begins_with(stem) or name.get_extension() != ext:
+			continue
+		var path := dir.path_join(name)
+		var modified := FileAccess.get_modified_time(path)
+		# File times have whole seconds.
+		if modified + 1 >= started_at and modified > best_time:
+			best = path
+			best_time = modified
+	return best
+
+
+## The last crash block of a Godot log: the GDScript frames first (the game's
+## code), then the C++ frames. The block starts at the fixed "Program crashed"
+## line; the crash handler message (debug/settings/crash_handler/message) is
+## only on the "Dumping the backtrace" line, so it does not matter here.
+func _parse_crash_log(text: String) -> Dictionary:
+	var start := text.rfind("Program crashed")
+	if start < 0:
+		return {}
+	var lines := text.substr(start).split("\n")
+	var header := lines[0].strip_edges()
+	var cpp: Array = []
+	var script: Array = []
+	var section := "cpp"
+	for i in range(1, lines.size()):
+		var line := lines[i].strip_edges()
+		if line.begins_with("-- END OF C++"):
+			section = ""
+		elif line.begins_with("GDScript backtrace"):
+			section = "script"
+		elif line.begins_with("-- END OF GDSCRIPT"):
+			break
+		elif section != "" and _frame_re.search(line) != null:
+			(script if section == "script" else cpp).append(line)
+	var error_type := "crash"
+	var found := _signal_re.search(header)
+	if found != null:
+		var number := int(found.get_string(1))
+		var bus := 10 if _platform() == "macos" else 7
+		error_type = "SIGBUS" if number == bus else String(SIGNAL_NAMES.get(number, "signal %d" % number))
+	var homes := _home_dirs()
+	var result := {
+		"error_type": error_type,
+		"message": _clean_log_message(header, homes).left(1024),
+		"crash_source": "godot_log",
+	}
+	for i in script.size():
+		script[i] = _clean_stack_frame(script[i], homes)
+	for i in cpp.size():
+		cpp[i] = _clean_stack_frame(cpp[i], homes)
+	var frames: Array = script + cpp
+	if frames.is_empty():
+		return result
+	var stack := ""
+	for frame in frames:
+		var next: String = frame if stack == "" else stack + "\n" + frame
+		if next.length() > CRASH_STACK_MAX:
+			break
+		stack = next
+	result["stack"] = stack
+	# GDScript frames have names; C++ frames only with debug symbols (file:line).
+	var symbolicated := not script.is_empty()
+	for line in cpp:
+		if _source_line_re.search(line) != null:
+			symbolicated = true
+			break
+	result["symbolicated"] = symbolicated
+	var basis := error_type
+	for line in (script if not script.is_empty() else cpp).slice(0, CRASH_FINGERPRINT_FRAMES):
+		basis += "|" + _frame_noise_re.sub(String(line), "", true).strip_edges()
+	result["fingerprint"] = basis.sha1_text().left(16)
+	return result
+
+
 # Cleaning of captured engine messages (the rules of the Unreal plugin) --------
 
 ## The player's home folder, as the OS names it. Paths under it become ~.
@@ -1556,6 +2186,19 @@ func _home_dirs() -> Array:
 ## token=, secret=, password=, authorization: and bearer, and runs of 24 or
 ## more letters, digits, _ and - become [redacted]. track_error() text is not
 ## changed.
+## Cleans one crash stack frame: home folders, URLs, and emails, as
+## _clean_log_message, but long names stay (a C++ symbol such as
+## SDL_GetPerformanceFrequency is code, not a token, and the fingerprint
+## needs it).
+func _clean_stack_frame(frame: String, home_dirs: Array) -> String:
+	var text := frame
+	for dir in home_dirs:
+		text = _clean_dir(text, String(dir))
+	text = _clean_home_patterns(text)
+	text = _clean_urls(text)
+	return _clean_emails(text)
+
+
 func _clean_log_message(message: String, home_dirs: Array) -> String:
 	var text := message
 	for dir in home_dirs:
@@ -1862,6 +2505,10 @@ func _iso(unix: float) -> String:
 
 
 func _uuid() -> String:
+	return _random_uuid()
+
+
+static func _random_uuid() -> String:
 	var bytes := Crypto.new().generate_random_bytes(16)
 	bytes[6] = (bytes[6] & 0x0f) | 0x40
 	bytes[8] = (bytes[8] & 0x3f) | 0x80

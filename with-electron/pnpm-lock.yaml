@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       '@manalens/node':
-        specifier: ^0.2.1
-        version: 0.2.1
+        specifier: ^0.4.0
+        version: 0.4.0
       '@manalens/web':
-        specifier: ^0.5.0
-        version: 0.5.0
+        specifier: ^0.14.0
+        version: 0.14.0
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -35,12 +35,12 @@ packages:
     resolution: {integrity: sha512-3kSBtG8ObcTVfXanm5vVJ6UnBLEVmVsRk1M+vGqCuMBV+XLCbJYuWQful+yIy0GQDsSlK0kHEriEHn7SPk4EnA==}
     engines: {node: '>=22.12.0'}
 
-  '@manalens/node@0.2.1':
-    resolution: {integrity: sha512-sV0NufRECtlgX38K1WX3O6iF0IcmVFrwGCP1gPg5im4xkl+64uiQRK58x66aevO7/hCjo3vjiS+X7e5q2556bw==}
+  '@manalens/node@0.4.0':
+    resolution: {integrity: sha512-WmleIzxGvg1oO1JBA/LKWt4IEkt5NrdrtvdSWnJfVIiuihu9qBI30MqwJqHGXq6pY81WuE8C7yqUgSk3o53WrQ==}
     engines: {node: '>=20.3'}
 
-  '@manalens/web@0.5.0':
-    resolution: {integrity: sha512-I6ps+Yoeo+z4wHMdtZDqbu1KRbBWCEKkomM1xq4XOaa0XXjruU7Hzlpgo7XLp9NnyIcPIoBeJo2KdFm91e3UlQ==}
+  '@manalens/web@0.14.0':
+    resolution: {integrity: sha512-Rn2NG6G2Wbe87e0VV4y2DyDQRSZzDROAnUV8Wgq7y6TiJMT9s13ZvGW/+d91O+eZtL1S+ApjemQ49dQK/Qe33g==}
 
   '@types/node@24.19.2':
     resolution: {integrity: sha512-93d49wCWJkCyN87MxLpNN6KXPCwFw7bVUg79mGUV1OS40JGWwVCr8n61DXCSqz7CV6/VfPkb7xec7uP2M+QHWQ==}
@@ -111,9 +111,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@manalens/node@0.2.1': {}
+  '@manalens/node@0.4.0': {}
 
-  '@manalens/web@0.5.0': {}
+  '@manalens/web@0.14.0': {}
 
   '@types/node@24.19.2':
     dependencies:
