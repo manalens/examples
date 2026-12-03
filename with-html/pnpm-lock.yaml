@@ -9,14 +9,14 @@ importers:
   .:
     dependencies:
       '@manalens/web':
-        specifier: ^0.14.0
-        version: 0.14.0
+        specifier: ^0.15.0
+        version: 0.15.0
 
 packages:
 
-  '@manalens/web@0.14.0':
-    resolution: {integrity: sha512-Rn2NG6G2Wbe87e0VV4y2DyDQRSZzDROAnUV8Wgq7y6TiJMT9s13ZvGW/+d91O+eZtL1S+ApjemQ49dQK/Qe33g==}
+  '@manalens/web@0.15.0':
+    resolution: {integrity: sha512-vFD2CTBhQscrx1nqUixrqhDyUIT6jZjiBBeAnh0hNjtuzBVEQKx2JmjaXMO++eUkvQehi+53jGOiVQFQmqMZwg==}
 
 snapshots:
 
-  '@manalens/web@0.14.0': {}
+  '@manalens/web@0.15.0': {}

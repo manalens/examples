@@ -63,12 +63,12 @@ domain (or a subdomain). On a real site you do not need `serve.mjs`: copy the
 
 To load the SDK from the Manalens CDN, use the pinned URL and the
 `integrity` value from the
-[release notes](https://github.com/manalens/manalens-js/releases/tag/web-v0.14.0):
+[release notes](https://github.com/manalens/manalens-js/releases/tag/web-v0.15.0):
 
 ```html
 <script
-  src="https://cdn.manalens.dev/web@0.14.0"
-  integrity="sha384-s+4OHwtfkT2gV64iqvD7IMOzpUMG7fqgbljMffM73EFWMdH4BOPBurdTxBE5SsV6"
+  src="https://cdn.manalens.dev/web@0.15.0"
+  integrity="sha384-jCPMvGJA6XbHdZEgAj9U0YIltVpIrjtw3stgBQiA2KgdetXA7LgdQIPxtHqXxknn"
   crossorigin="anonymous"
   data-publishable-key="YOUR_PUBLISHABLE_KEY"
   defer
