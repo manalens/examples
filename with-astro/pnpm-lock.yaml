@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@manalens/web':
-        specifier: ^0.16.0
-        version: 0.16.0
+        specifier: ^0.17.0
+        version: 0.17.0
       astro:
         specifier: ^7.4.12
         version: 7.4.12(yaml@2.9.1)
@@ -390,8 +390,8 @@ packages:
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
 
-  '@manalens/web@0.16.0':
-    resolution: {integrity: sha512-y65VP+sHP6Bpz7e1K5LaWkOjvC3oT6NUtegpVauSUO63koTrBMnyFzVuJ61ZE7kQKyq7YbFXjzwmvzIof8LpIw==}
+  '@manalens/web@0.17.0':
+    resolution: {integrity: sha512-vK2jRFE+/Ig/FoCnwlfQ/PGbfeODLd/zwmfSoTSaHYz7Pn4fc0lBgqeGbkVYet1lHvDCuOFRUVz8umIjT1gyjQ==}
 
   '@napi-rs/wasm-runtime@1.2.6':
     resolution: {integrity: sha512-mRyDmEw9/fCDXCGfL1sbgIw/GUK0PVxRW4YwgPN61F3LQ+fSyoBFarJVzgGyhF6kRzEQZ0FejDqm4WLXSeqQmw==}
@@ -1592,7 +1592,7 @@ snapshots:
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
 
-  '@manalens/web@0.16.0': {}
+  '@manalens/web@0.17.0': {}
 
   '@napi-rs/wasm-runtime@1.2.6(@emnapi/core@2.0.0-beta.2)(@emnapi/runtime@2.0.0-beta.2)':
     dependencies:

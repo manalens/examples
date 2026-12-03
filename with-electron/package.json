@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@manalens/node": "^0.4.0",
-    "@manalens/web": "^0.16.0"
+    "@manalens/web": "^0.17.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

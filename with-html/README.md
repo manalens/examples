@@ -63,12 +63,12 @@ domain (or a subdomain). On a real site you do not need `serve.mjs`: copy the
 
 To load the SDK from the Manalens CDN, use the pinned URL and the
 `integrity` value from the
-[release notes](https://github.com/manalens/manalens-js/releases/tag/web-v0.16.0):
+[release notes](https://github.com/manalens/manalens-js/releases/tag/web-v0.17.0):
 
 ```html
 <script
-  src="https://cdn.manalens.dev/web@0.16.0"
-  integrity="sha384-kJ7jDbcMbtWmp3PgNvwdLbzodqNSDFLQvLvf6h/9dD6VkTMxdRK7PiM99NsurI2z"
+  src="https://cdn.manalens.dev/web@0.17.0"
+  integrity="sha384-sT1mM/DziNFSHzHWoKhTm/ORV+XihEqLAEBwT3udn9uIdpH+avpqG1eaEYCMvRxx"
   crossorigin="anonymous"
   data-publishable-key="YOUR_PUBLISHABLE_KEY"
   defer
@@ -79,7 +79,7 @@ Change the version and the hash together.
 
 ## How the SDK is installed
 
-`pnpm install` installs `@manalens/web` (`^0.16.0`) from npm, and `serve.mjs` serves
+`pnpm install` installs `@manalens/web` (`^0.17.0`) from npm, and `serve.mjs` serves
 its `dist/snippet.global.js` as `/snippet.global.js`.
 
 `pnpm check` checks that the `integrity` value in each page matches that
