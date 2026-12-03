@@ -86,7 +86,7 @@ your project domain. The content security policy in `src/main.mjs` allows
 
 ```json
 "@manalens/node": "^0.4.0",
-"@manalens/web": "^0.16.0"
+"@manalens/web": "^0.17.0"
 ```
 
 The renderer has no bundler: the main process serves the web SDK build from

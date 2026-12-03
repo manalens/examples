@@ -12,8 +12,8 @@ importers:
         specifier: ^0.4.0
         version: 0.4.0
       '@manalens/web':
-        specifier: ^0.16.0
-        version: 0.16.0
+        specifier: ^0.17.0
+        version: 0.17.0
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -39,8 +39,8 @@ packages:
     resolution: {integrity: sha512-WmleIzxGvg1oO1JBA/LKWt4IEkt5NrdrtvdSWnJfVIiuihu9qBI30MqwJqHGXq6pY81WuE8C7yqUgSk3o53WrQ==}
     engines: {node: '>=20.3'}
 
-  '@manalens/web@0.16.0':
-    resolution: {integrity: sha512-y65VP+sHP6Bpz7e1K5LaWkOjvC3oT6NUtegpVauSUO63koTrBMnyFzVuJ61ZE7kQKyq7YbFXjzwmvzIof8LpIw==}
+  '@manalens/web@0.17.0':
+    resolution: {integrity: sha512-vK2jRFE+/Ig/FoCnwlfQ/PGbfeODLd/zwmfSoTSaHYz7Pn4fc0lBgqeGbkVYet1lHvDCuOFRUVz8umIjT1gyjQ==}
 
   '@types/node@24.19.2':
     resolution: {integrity: sha512-93d49wCWJkCyN87MxLpNN6KXPCwFw7bVUg79mGUV1OS40JGWwVCr8n61DXCSqz7CV6/VfPkb7xec7uP2M+QHWQ==}
@@ -113,7 +113,7 @@ snapshots:
 
   '@manalens/node@0.4.0': {}
 
-  '@manalens/web@0.16.0': {}
+  '@manalens/web@0.17.0': {}
 
   '@types/node@24.19.2':
     dependencies:

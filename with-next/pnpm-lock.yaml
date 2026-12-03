@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@manalens/web':
-        specifier: ^0.16.0
-        version: 0.16.0
+        specifier: ^0.17.0
+        version: 0.17.0
       next:
         specifier: ^16.4.6
         version: 16.4.6(@types/node@24.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -201,8 +201,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@manalens/web@0.16.0':
-    resolution: {integrity: sha512-y65VP+sHP6Bpz7e1K5LaWkOjvC3oT6NUtegpVauSUO63koTrBMnyFzVuJ61ZE7kQKyq7YbFXjzwmvzIof8LpIw==}
+  '@manalens/web@0.17.0':
+    resolution: {integrity: sha512-vK2jRFE+/Ig/FoCnwlfQ/PGbfeODLd/zwmfSoTSaHYz7Pn4fc0lBgqeGbkVYet1lHvDCuOFRUVz8umIjT1gyjQ==}
 
   '@next/env@16.4.6':
     resolution: {integrity: sha512-SunBjJ6t+oBtecS3dTjdVuMhUogP5wD/vrGL5EVuQYM1iS4O5ilL51HkiJ3sPjMzRHiCChvr4dbaSJbR7F3lxA==}
@@ -492,7 +492,7 @@ snapshots:
   '@img/sharp-win32-x64@0.35.5':
     optional: true
 
-  '@manalens/web@0.16.0': {}
+  '@manalens/web@0.17.0': {}
 
   '@next/env@16.4.6': {}
 
