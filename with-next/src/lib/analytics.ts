@@ -1,4 +1,4 @@
-import { createAnalytics, type Analytics } from '@manalens/web';
+import { init, type Analytics } from '@manalens/web';
 
 let instance: Analytics | undefined;
 
@@ -11,6 +11,8 @@ export function getAnalytics(): Analytics | undefined {
   if (typeof window === 'undefined') return undefined;
   const publishableKey = process.env.NEXT_PUBLIC_MANALENS_PUBLISHABLE_KEY;
   const endpoint = process.env.NEXT_PUBLIC_MANALENS_ENDPOINT;
-  if (!publishableKey || !endpoint) return undefined;
-  return (instance ??= createAnalytics({ publishableKey, endpoint, autoPageviews: false }));
+  if (!publishableKey) return undefined;
+  // init() returns one instance; the variable only skips the call on later renders.
+  // Without NEXT_PUBLIC_MANALENS_ENDPOINT the SDK sends to https://events.manalens.dev.
+  return (instance ??= init({ publishableKey, ...(endpoint ? { endpoint } : {}), autoPageviews: false }));
 }

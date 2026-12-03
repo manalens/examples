@@ -15,7 +15,6 @@ A static HTML page with the Manalens **web SDK snippet**: one
   integrity="sha384-..."
   crossorigin="anonymous"
   data-publishable-key="YOUR_PUBLISHABLE_KEY"
-  data-endpoint="https://YOUR_COLLECTOR_ENDPOINT"
   defer
 ></script>
 ```
@@ -27,13 +26,15 @@ and safe in a page. Never put a Secret key or an API key in a page.
 
 ## Environment
 
-`serve.mjs` fills in `%MANALENS_PUBLISHABLE_KEY%` and `%MANALENS_ENDPOINT%` in the pages.
-On your own site, write the values in the tag.
+`serve.mjs` fills in `%MANALENS_PUBLISHABLE_KEY%` and `%MANALENS_ENDPOINT%` in the pages,
+and removes `data-endpoint` when `MANALENS_ENDPOINT` is empty. On your own site,
+write the values in the tag. Add `data-endpoint` only for a reverse proxy or a
+local collector: without it the SDK sends to `https://events.manalens.dev`.
 
 | Variable | Required | Value |
 | --- | --- | --- |
 | `MANALENS_PUBLISHABLE_KEY` | Yes | The Publishable key, `mana_pk_...` |
-| `MANALENS_ENDPOINT` | Yes | The collector URL without `/v0/events` |
+| `MANALENS_ENDPOINT` | No | The collector URL without `/v0/events`. Empty: `https://events.manalens.dev`. Set it for the local stack or a proxy |
 | `PORT` | No | Default `8080` |
 
 ## Run against the local stack
@@ -56,21 +57,20 @@ On your own site, write the values in the tag.
 
 ## Run against a hosted endpoint
 
-Set `MANALENS_ENDPOINT` to your collector URL. Serve the page from your project
+Leave `MANALENS_ENDPOINT` empty (or set it to your proxy). Serve the page from your project
 domain (or a subdomain). On a real site you do not need `serve.mjs`: copy the
 `<script>` tag into the `<head>` of every page.
 
 To load the SDK from the Manalens CDN, use the pinned URL and the
 `integrity` value from the
-[release notes](https://github.com/manalens/manalens-js/releases/tag/web-v0.14.0):
+[release notes](https://github.com/manalens/manalens-js/releases/tag/web-v0.15.0):
 
 ```html
 <script
-  src="https://cdn.manalens.dev/web@0.14.0"
-  integrity="sha384-s+4OHwtfkT2gV64iqvD7IMOzpUMG7fqgbljMffM73EFWMdH4BOPBurdTxBE5SsV6"
+  src="https://cdn.manalens.dev/web@0.15.0"
+  integrity="sha384-jCPMvGJA6XbHdZEgAj9U0YIltVpIrjtw3stgBQiA2KgdetXA7LgdQIPxtHqXxknn"
   crossorigin="anonymous"
   data-publishable-key="YOUR_PUBLISHABLE_KEY"
-  data-endpoint="https://YOUR_COLLECTOR_ENDPOINT"
   defer
 ></script>
 ```
@@ -79,7 +79,7 @@ Change the version and the hash together.
 
 ## How the SDK is installed
 
-`pnpm install` installs `@manalens/web` (`^0.14.0`) from npm, and `serve.mjs` serves
+`pnpm install` installs `@manalens/web` (`^0.15.0`) from npm, and `serve.mjs` serves
 its `dist/snippet.global.js` as `/snippet.global.js`.
 
 `pnpm check` checks that the `integrity` value in each page matches that

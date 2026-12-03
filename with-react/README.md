@@ -33,7 +33,7 @@ puts every `VITE_*` value in the browser bundle.
 | Variable | Required | Value |
 | --- | --- | --- |
 | `VITE_MANALENS_PUBLISHABLE_KEY` | Yes | The Publishable key, `mana_pk_...` |
-| `VITE_MANALENS_ENDPOINT` | Yes | The collector URL without `/v0/events` |
+| `VITE_MANALENS_ENDPOINT` | No | The collector URL without `/v0/events`. Empty: `https://events.manalens.dev`. Set it for the local stack or a proxy |
 
 Without a key, the site runs and sends nothing.
 
@@ -56,7 +56,7 @@ Without a key, the site runs and sends nothing.
 
 ## Run against a hosted endpoint
 
-Set `VITE_MANALENS_ENDPOINT` to your collector URL and build:
+Leave `VITE_MANALENS_ENDPOINT` empty (the SDK sends to `https://events.manalens.dev`), or set it to your proxy, and build:
 
 ```bash
 pnpm build    # writes dist/
@@ -71,7 +71,7 @@ Host `dist/` on your project domain. Configure your host to serve
 `package.json` installs the web SDK from npm:
 
 ```json
-"@manalens/web": "^0.14.0"
+"@manalens/web": "^0.15.0"
 ```
 
 In your own project: `pnpm add @manalens/web`.

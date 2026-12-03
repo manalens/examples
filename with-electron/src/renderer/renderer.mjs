@@ -3,12 +3,12 @@
 // (channel "web", with context.page) that also carries context.app.
 
 // The web SDK build, served by the main process from node_modules. With a
-// bundler, write: import { createAnalytics } from '@manalens/web';
+// bundler, write: import { init } from '@manalens/web';
 const sdkUrl = '/lib/manalens-web/index.js';
-const { createAnalytics } = /** @type {typeof import('@manalens/web')} */ (await import(sdkUrl));
+const { init } = /** @type {typeof import('@manalens/web')} */ (await import(sdkUrl));
 
 const config = await window.game.config();
-const analytics = createAnalytics({
+const analytics = init({
   publishableKey: config.publishableKey,
   endpoint: config.endpoint,
   // platform comes from the OS (main process): macos, windows or linux.

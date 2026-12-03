@@ -21,7 +21,7 @@ variable: Next.js puts those in the browser bundle.
 | Variable | Required | Value |
 | --- | --- | --- |
 | `NEXT_PUBLIC_MANALENS_PUBLISHABLE_KEY` | Yes | The Publishable key, `mana_pk_...` |
-| `NEXT_PUBLIC_MANALENS_ENDPOINT` | Yes | The collector URL without `/v0/events` |
+| `NEXT_PUBLIC_MANALENS_ENDPOINT` | No | The collector URL without `/v0/events`. Empty: `https://events.manalens.dev`. Set it for the local stack or a proxy |
 
 Without them, the app runs and sends nothing.
 
@@ -46,7 +46,7 @@ Without them, the app runs and sends nothing.
 
 ## Run against a hosted endpoint
 
-Set the two variables in your host (for example Vercel project settings) and
+Set the key (and the endpoint, only for a proxy) in your host (for example Vercel project settings) and
 deploy on your project domain. `NEXT_PUBLIC_*` values are read at build time,
 so build again after a change.
 
@@ -55,7 +55,7 @@ so build again after a change.
 `package.json` installs the web SDK from npm:
 
 ```json
-"@manalens/web": "^0.14.0"
+"@manalens/web": "^0.15.0"
 ```
 
 In your own project: `pnpm add @manalens/web`.
