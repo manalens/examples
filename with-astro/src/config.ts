@@ -16,8 +16,8 @@ export const MANALENS_ENDPOINT: string = import.meta.env.PUBLIC_MANALENS_ENDPOIN
  * not this value. Change the file and the hash together.
  *
  * To load the SDK from the Manalens CDN instead, set the src to
- * https://cdn.manalens.dev/web@0.15.0. The hash is the same; it is also in the
- * release notes of web-v0.15.0.
+ * https://cdn.manalens.dev/web@0.16.0. The hash is the same; it is also in the
+ * release notes of web-v0.16.0.
  */
 export const MANALENS_SNIPPET_SRC = '/snippet.global.js';
-export const MANALENS_SNIPPET_INTEGRITY = 'sha384-jCPMvGJA6XbHdZEgAj9U0YIltVpIrjtw3stgBQiA2KgdetXA7LgdQIPxtHqXxknn';
+export const MANALENS_SNIPPET_INTEGRITY = 'sha384-kJ7jDbcMbtWmp3PgNvwdLbzodqNSDFLQvLvf6h/9dD6VkTMxdRK7PiM99NsurI2z';

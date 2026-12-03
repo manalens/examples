@@ -98,7 +98,7 @@ host in **Project settings > Allowed origins**.
 `package.json` installs the web SDK from npm:
 
 ```json
-"@manalens/web": "^0.15.0"
+"@manalens/web": "^0.16.0"
 ```
 
 In your own project: `pnpm add @manalens/web`.
