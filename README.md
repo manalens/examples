@@ -12,8 +12,8 @@ dependencies. Copy the folder that is nearest to your stack.
 | [with-react](./with-react) | Web SDK (npm) | Publishable key | A React + React Router site with Vite: one page view per navigation, `wishlist_clicked`, `identify()` and `reset()` |
 | [with-threejs](./with-threejs) | Web SDK (npm) | Publishable key | A three.js browser game with the `app` option and game mode (`game_open`, `session_start`, `session_end`, `error`), `level_*` events, and `trackError()` for a lost WebGL context |
 | [with-electron](./with-electron) | Web SDK + Node SDK (app mode) | Publishable key | Renderer and main process with one anonymous ID, `game_crash` with a running flag |
-| [with-godot](./with-godot) | Godot SDK | Publishable key | A Godot 4 project with `publishable_key`, level events, `track_error()`, `get_handoff_url()` |
-| [with-unity](./with-unity) | Unity SDK | Publishable key | A Unity project with `PublishableKey`, level events, `TrackError()`, `Identify()`, `GetHandoffUrl()` |
+| [with-godot](./with-godot) | Godot SDK | Publishable key | A Godot 4 project with `publishable_key`, level events, `track_error()`, `get_cross_domain_url()` |
+| [with-unity](./with-unity) | Unity SDK | Publishable key | A Unity project with `PublishableKey`, level events, `TrackError()`, `Identify()`, `GetCrossDomainUrl()` |
 | [with-unreal](./with-unreal) | Unreal plugin | Publishable key | An Unreal Engine 5 C++ project with the plugin: `SetConsent()`, `Identify()`, level events with `Track()`, `TrackError()`, and one Blueprint path |
 | [with-express-server](./with-express-server) | Node SDK (server mode) | Secret key | The player's IP and user agent as context, a purchase webhook route |
 | [with-stripe](./with-stripe) | Web SDK (script tag) | Publishable key | One player ID in `identify()` and in the Stripe Checkout Session metadata (set on the server), so Stripe webhook revenue joins the player |
@@ -57,9 +57,9 @@ Every example uses the latest release of its SDK:
 | --- | --- | --- | --- |
 | [`@manalens/web`](https://www.npmjs.com/package/@manalens/web) | 0.17.0 | with-next, with-html, with-astro, with-react, with-threejs, with-electron, with-stripe, with-paddle | npm, `"@manalens/web": "^0.17.0"` |
 | [`@manalens/node`](https://www.npmjs.com/package/@manalens/node) | 0.4.0 | with-express-server, with-electron | npm, `"@manalens/node": "^0.4.0"` |
-| [Godot addon](https://github.com/manalens/manalens-godot) | 0.11.0 | with-godot | A copy of `addons/manalens` from tag `v0.11.0` |
-| [Unity package](https://github.com/manalens/manalens-unity) `dev.manalens.sdk` | 0.11.0 | with-unity | Git URL in `Packages/manifest.json`, `https://github.com/manalens/manalens-unity.git#v0.11.0` |
-| [Unreal plugin](https://github.com/manalens/manalens-unreal) | 0.12.0 | with-unreal | `with-unreal/get-plugin.sh` downloads tag `v0.12.0` into `with-unreal/Plugins/Manalens` |
+| [Godot addon](https://github.com/manalens/manalens-godot) | 0.12.0 | with-godot | A copy of `addons/manalens` from tag `v0.12.0` |
+| [Unity package](https://github.com/manalens/manalens-unity) `dev.manalens.sdk` | 0.12.0 | with-unity | Git URL in `Packages/manifest.json`, `https://github.com/manalens/manalens-unity.git#v0.12.0` |
+| [Unreal plugin](https://github.com/manalens/manalens-unreal) | 0.13.0 | with-unreal | `with-unreal/get-plugin.sh` downloads tag `v0.13.0` into `with-unreal/Plugins/Manalens` |
 
 The web and Node SDK source is in
 [manalens-js](https://github.com/manalens/manalens-js). All SDKs are MIT.
@@ -72,7 +72,7 @@ To use an SDK in your own project:
 - Node SDK: `pnpm add @manalens/node`.
 - Godot: copy `addons/manalens` of a release into your project.
 - Unity: in the Package Manager, add the git URL
-  `https://github.com/manalens/manalens-unity.git#v0.11.0`.
+  `https://github.com/manalens/manalens-unity.git#v0.12.0`.
 - Unreal: copy the `Manalens` folder of a release into `Plugins/`.
 
 ## Smoke test
