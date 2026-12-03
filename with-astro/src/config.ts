@@ -7,7 +7,7 @@
  */
 export const MANALENS_PUBLISHABLE_KEY: string = import.meta.env.PUBLIC_MANALENS_PUBLISHABLE_KEY ?? '';
 
-/** The collector URL, without /v0/events. */
+/** Optional: the collector URL, without /v0/events. Empty: the SDK sends to https://events.manalens.dev. */
 export const MANALENS_ENDPOINT: string = import.meta.env.PUBLIC_MANALENS_ENDPOINT ?? '';
 
 /**

@@ -7,7 +7,7 @@ dependencies. Copy the folder that is nearest to your stack.
 | Example | SDK | Key | Shows |
 | --- | --- | --- | --- |
 | [with-next](./with-next) | Web SDK (npm) | Publishable key | Page views on App Router navigation, `identify()`, a custom event, `reset()` |
-| [with-html](./with-html) | Web SDK (script tag) | Publishable key | The snippet with `data-publishable-key`, `data-endpoint` and Subresource Integrity, a custom event button |
+| [with-html](./with-html) | Web SDK (script tag) | Publishable key | The snippet with `data-publishable-key`, an optional `data-endpoint` and Subresource Integrity, a custom event button |
 | [with-astro](./with-astro) | Web SDK (script tag) | Publishable key | An Astro site: the snippet in the base layout with SRI, one page view per View Transitions navigation, `wishlist_clicked`, `identify()` after a newsletter form |
 | [with-react](./with-react) | Web SDK (npm) | Publishable key | A React + React Router site with Vite: one page view per navigation, `wishlist_clicked`, `identify()` and `reset()` |
 | [with-threejs](./with-threejs) | Web SDK (npm) | Publishable key | A three.js browser game with the `app` option and game mode (`game_open`, `session_start`, `session_end`, `error`), `level_*` events, and `trackError()` for a lost WebGL context |
@@ -31,11 +31,14 @@ Get both keys in your project under **Settings > General > Credentials**.
 
 ## Endpoint
 
-Every example needs the collector URL (the endpoint), without `/v0/events`:
+The collector URL (the endpoint) is without `/v0/events`:
 
 - **Local stack:** `http://localhost:3101`, the API of the Manalens
   repository (`apps/api`) with the local worker.
-- **Hosted:** your collector URL from the project's install page.
+- **Hosted:** `https://events.manalens.dev`, or your reverse proxy. The web
+  SDK examples (`with-next`, `with-html`, `with-astro`, `with-react`,
+  `with-threejs`) default to it, so their endpoint variable is optional. The
+  Node.js, Godot, Unity and Unreal examples still need it.
 
 Web events (`with-next`, `with-html`, `with-astro`, `with-react`,
 `with-threejs`, `with-stripe`, `with-paddle` and the Electron renderer) must come from a page on the **project domain**, one of
@@ -52,7 +55,7 @@ Every example uses the latest release of its SDK:
 
 | SDK | Version | Used by | How |
 | --- | --- | --- | --- |
-| [`@manalens/web`](https://www.npmjs.com/package/@manalens/web) | 0.14.0 | with-next, with-html, with-astro, with-react, with-threejs, with-electron, with-stripe, with-paddle | npm, `"@manalens/web": "^0.14.0"` |
+| [`@manalens/web`](https://www.npmjs.com/package/@manalens/web) | 0.15.0 | with-next, with-html, with-astro, with-react, with-threejs, with-electron, with-stripe, with-paddle | npm, `"@manalens/web": "^0.15.0"` |
 | [`@manalens/node`](https://www.npmjs.com/package/@manalens/node) | 0.4.0 | with-express-server, with-electron | npm, `"@manalens/node": "^0.4.0"` |
 | [Godot addon](https://github.com/manalens/manalens-godot) | 0.11.0 | with-godot | A copy of `addons/manalens` from tag `v0.11.0` |
 | [Unity package](https://github.com/manalens/manalens-unity) `dev.manalens.sdk` | 0.11.0 | with-unity | Git URL in `Packages/manifest.json`, `https://github.com/manalens/manalens-unity.git#v0.11.0` |

@@ -26,21 +26,23 @@ const path = Astro.url.pathname;
       - integrity + crossorigin: Subresource Integrity. The browser refuses
         the file when its bytes change. Change the file and the hash together.
       - data-publishable-key: the project Publishable key (mana_pk_...). Public.
-      - data-endpoint: the collector URL, without /v0/events.
+      - data-endpoint: optional, the collector URL without /v0/events. Left
+        out when PUBLIC_MANALENS_ENDPOINT is empty: the SDK then sends to
+        https://events.manalens.dev.
       - data-auto-pageviews="false": the snippet sends no page view by itself.
         The script below calls page() on each astro:page-load.
       - defer: the file loads in parallel and runs after the HTML is parsed.
 
       An empty PUBLIC_MANALENS_PUBLISHABLE_KEY turns analytics off: no tag.
     */}
-    {MANALENS_PUBLISHABLE_KEY && MANALENS_ENDPOINT && (
+    {MANALENS_PUBLISHABLE_KEY && (
       <script
         is:inline
         src={MANALENS_SNIPPET_SRC}
         integrity={MANALENS_SNIPPET_INTEGRITY}
         crossorigin="anonymous"
         data-publishable-key={MANALENS_PUBLISHABLE_KEY}
-        data-endpoint={MANALENS_ENDPOINT}
+        data-endpoint={MANALENS_ENDPOINT || undefined}
         data-auto-pageviews="false"
         defer
       ></script>

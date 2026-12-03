@@ -11,9 +11,11 @@
       - integrity + crossorigin: Subresource Integrity. The browser refuses the
         file when its bytes change. Change the file and the hash together.
       - data-publishable-key: the project Publishable key (mana_pk_...). Public.
-      - data-endpoint: the collector URL, without /v0/events.
+      - data-endpoint: optional, the collector URL without /v0/events. Leave
+        it out to send to https://events.manalens.dev.
 
-      serve.mjs fills in the two %...% values from .env. On your own site,
+      serve.mjs fills in the %...% values from .env (it removes data-endpoint
+      when MANALENS_ENDPOINT is empty). On your own site,
       write the values in the tag. To load the SDK from the Manalens CDN, use
       https://cdn.manalens.dev/web@0.14.0 instead of /snippet.global.js. The
       hash is the same; it is also in the release notes. See README.md.

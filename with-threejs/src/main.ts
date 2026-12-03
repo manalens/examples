@@ -9,7 +9,7 @@
 // for each uncaught error or unhandled rejection. The game sends the level
 // events with track() and handled errors with trackError().
 import * as THREE from 'three';
-import { createAnalytics, type TrackErrorOptions } from '@manalens/web';
+import { init, type TrackErrorOptions } from '@manalens/web';
 
 declare const __APP_VERSION__: string;
 
@@ -18,10 +18,11 @@ const endpoint = import.meta.env.VITE_MANALENS_ENDPOINT as string | undefined;
 const storefront = (import.meta.env.VITE_MANALENS_STOREFRONT as string | undefined) || 'itch';
 
 // Without a key (for example in CI) the game runs and sends nothing.
-const analytics = publishableKey && endpoint
-  ? createAnalytics({
+// Without VITE_MANALENS_ENDPOINT the SDK sends to https://events.manalens.dev.
+const analytics = publishableKey
+  ? init({
       publishableKey,
-      endpoint,
+      ...(endpoint ? { endpoint } : {}),
       app: {
         platform: 'web',
         engine: 'other',
@@ -33,7 +34,7 @@ const analytics = publishableKey && endpoint
       game: true,
     })
   : undefined;
-if (!analytics) console.warn('Set VITE_MANALENS_PUBLISHABLE_KEY and VITE_MANALENS_ENDPOINT in .env. No events are sent.');
+if (!analytics) console.warn('Set VITE_MANALENS_PUBLISHABLE_KEY in .env. No events are sent.');
 
 // Game events with the names and properties of the event conventions.
 const game = {

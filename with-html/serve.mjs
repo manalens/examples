@@ -4,7 +4,7 @@
 //   node serve.mjs --check  check that the integrity hash in the pages
 //                           matches the SDK file, then exit
 //
-// It fills in %MANALENS_PUBLISHABLE_KEY% and %MANALENS_ENDPOINT% from the environment,
+// It fills in %MANALENS_PUBLISHABLE_KEY% and %MANALENS_ENDPOINT% (optional) from the environment,
 // and serves the snippet file from the installed @manalens/web
 // package.
 import { createHash } from 'node:crypto';
@@ -33,8 +33,8 @@ if (process.argv.includes('--check')) {
 
 const publishableKey = process.env.MANALENS_PUBLISHABLE_KEY ?? '';
 const endpoint = process.env.MANALENS_ENDPOINT ?? '';
-if (!publishableKey || !endpoint) {
-  console.error('Set MANALENS_PUBLISHABLE_KEY and MANALENS_ENDPOINT (copy .env.example to .env).');
+if (!publishableKey) {
+  console.error('Set MANALENS_PUBLISHABLE_KEY (copy .env.example to .env).');
   process.exit(1);
 }
 const escapeAttr = value => value.replace(/[&"<>]/g, c => `&#${c.charCodeAt(0)};`);
@@ -53,9 +53,12 @@ createServer((req, res) => {
     res.end('Not found');
     return;
   }
-  const html = readFileSync(new URL(file, import.meta.url), 'utf8')
-    .replaceAll('%MANALENS_PUBLISHABLE_KEY%', escapeAttr(publishableKey))
-    .replaceAll('%MANALENS_ENDPOINT%', escapeAttr(endpoint));
+  let html = readFileSync(new URL(file, import.meta.url), 'utf8')
+    .replaceAll('%MANALENS_PUBLISHABLE_KEY%', escapeAttr(publishableKey));
+  // No MANALENS_ENDPOINT: no data-endpoint, so the SDK sends to https://events.manalens.dev.
+  html = endpoint
+    ? html.replaceAll('%MANALENS_ENDPOINT%', escapeAttr(endpoint))
+    : html.replace(/\n[ \t]*data-endpoint="%MANALENS_ENDPOINT%"/g, '');
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   res.end(html);
 }).listen(port, () => {

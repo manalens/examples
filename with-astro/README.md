@@ -4,7 +4,7 @@ An Astro 7 site with the Manalens **web SDK snippet**: one
 `<script>` tag in the base layout, no npm import in the pages.
 
 - **The snippet in the base layout.** `src/layouts/Base.astro` adds the tag
-  with `is:inline`, `data-publishable-key`, `data-endpoint`, `integrity` and
+  with `is:inline`, `data-publishable-key`, an optional `data-endpoint`, `integrity` and
   `crossorigin="anonymous"` (Subresource Integrity) and
   `data-auto-pageviews="false"`. It makes `window.manalens`. The
   layout sends the page views (see below).
@@ -27,7 +27,7 @@ An Astro 7 site with the Manalens **web SDK snippet**: one
   integrity="sha384-..."
   crossorigin="anonymous"
   data-publishable-key={MANALENS_PUBLISHABLE_KEY}
-  data-endpoint={MANALENS_ENDPOINT}
+  data-endpoint={MANALENS_ENDPOINT || undefined}
   data-auto-pageviews="false"
   defer
 ></script>
@@ -44,7 +44,7 @@ variable: Astro writes those values into the built pages.
 | Variable | Required | Value |
 | --- | --- | --- |
 | `PUBLIC_MANALENS_PUBLISHABLE_KEY` | No | The Publishable key, `mana_pk_...`. Empty turns analytics off. |
-| `PUBLIC_MANALENS_ENDPOINT` | With a key | The collector URL without `/v0/events` |
+| `PUBLIC_MANALENS_ENDPOINT` | No | The collector URL without `/v0/events`. Empty: `https://events.manalens.dev`. Set it for the local stack or a proxy |
 
 Astro reads `PUBLIC_` values at build time. Build again after a change.
 
@@ -72,7 +72,7 @@ To check the production build: `pnpm build`, then `pnpm preview`.
 
 ## Run against a hosted endpoint
 
-Set the two variables in your host (for example the Vercel or Netlify project
+Set the key (and the endpoint, only for a proxy) in your host (for example the Vercel or Netlify project
 settings), build, and deploy on your project domain.
 
 To load the SDK from the Manalens CDN instead of `/snippet.global.js`, use
@@ -86,7 +86,7 @@ the pinned URL and the `integrity` value from the
   integrity="sha384-s+4OHwtfkT2gV64iqvD7IMOzpUMG7fqgbljMffM73EFWMdH4BOPBurdTxBE5SsV6"
   crossorigin="anonymous"
   data-publishable-key={MANALENS_PUBLISHABLE_KEY}
-  data-endpoint={MANALENS_ENDPOINT}
+  data-endpoint={MANALENS_ENDPOINT || undefined}
   data-auto-pageviews="false"
   defer
 ></script>
@@ -148,7 +148,7 @@ these generators.
 
 ## How the SDK is installed
 
-`pnpm install` installs `@manalens/web` (`^0.14.0`) from npm.
+`pnpm install` installs `@manalens/web` (`^0.15.0`) from npm.
 `scripts/snippet.mjs` (run by `pnpm dev` and `pnpm build`) copies its
 `dist/snippet.global.js` to `public/snippet.global.js`. It fails when the
 file hash is not `MANALENS_SNIPPET_INTEGRITY` in `src/config.ts`.

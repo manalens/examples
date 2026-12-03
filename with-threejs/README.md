@@ -16,9 +16,8 @@ game. `game: true` turns on game mode: the SDK sends the session and error
 events for you, the same events as the Godot, Unity and Unreal SDKs.
 
 ```ts
-createAnalytics({
+init({
   publishableKey,
-  endpoint,
   app: { platform: 'web', engine: 'other', storefront: 'itch', app_version: '1.0.0', build: '1' },
   game: true,
 });
@@ -54,7 +53,7 @@ every `VITE_*` value in the browser bundle.
 | Variable | Required | Value |
 | --- | --- | --- |
 | `VITE_MANALENS_PUBLISHABLE_KEY` | Yes | The Publishable key, `mana_pk_...` |
-| `VITE_MANALENS_ENDPOINT` | Yes | The collector URL without `/v0/events` |
+| `VITE_MANALENS_ENDPOINT` | No | The collector URL without `/v0/events`. Empty: `https://events.manalens.dev`. Set it for the local stack or a proxy |
 | `VITE_MANALENS_STOREFRONT` | No | `itch` (default), `steam`, `epic`, `gog`, `app_store`, `play` or `other` |
 | `VITE_MANALENS_BUILD` | No | The build label. Default: `dev` under `pnpm dev`, `1` in `pnpm build` |
 
@@ -83,7 +82,7 @@ Under `pnpm dev`, this example sets
 
 ## Run against a hosted endpoint
 
-Set `VITE_MANALENS_ENDPOINT` to your collector URL and build:
+Leave `VITE_MANALENS_ENDPOINT` empty (the SDK sends to `https://events.manalens.dev`), or set it to your proxy, and build:
 
 ```bash
 pnpm build    # writes dist/
@@ -99,7 +98,7 @@ host in **Project settings > Allowed origins**.
 `package.json` installs the web SDK from npm:
 
 ```json
-"@manalens/web": "^0.14.0"
+"@manalens/web": "^0.15.0"
 ```
 
 In your own project: `pnpm add @manalens/web`.
