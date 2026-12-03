@@ -83,8 +83,8 @@ func _report_error() -> void:
 
 
 func _open_website() -> void:
-	# get_handoff_url() adds mana_handoff, so the website's web SDK joins this player.
-	OS.shell_open(Manalens.get_handoff_url(WEBSITE_URL))
+	# get_cross_domain_url() adds mn_aid, so the website's web SDK joins this player.
+	OS.shell_open(Manalens.get_cross_domain_url(WEBSITE_URL))
 
 
 func _demo() -> void:
@@ -103,7 +103,7 @@ func _demo() -> void:
 	_buy_coins()
 	_report_error()
 	Manalens.identify(player, {"plan": "free"})
-	var link := Manalens.get_handoff_url(WEBSITE_URL)
+	var link := Manalens.get_cross_domain_url(WEBSITE_URL)
 	# shutdown() sends session_end and flushes for at most quit_timeout_s.
 	await Manalens.shutdown()
 	var left: int = Manalens.get_queue_size()
@@ -114,7 +114,7 @@ func _demo() -> void:
 		"sends_ok": sends.ok,
 		"events_sent": sends.events,
 		"sends_failed": sends.failed,
-		"link_has_handoff": link.contains("mana_handoff="),
+		"link_has_cross_domain_id": link.contains("mn_aid="),
 	}))
 	get_tree().quit(0 if left == 0 and sends.failed == 0 and sends.ok > 0 else 1)
 
@@ -132,7 +132,7 @@ func _build_ui() -> void:
 		["Fail level", _level_fail],
 		["Get coins (resource)", _buy_coins],
 		["Report an error", _report_error],
-		["Open the website (get_handoff_url)", _open_website],
+		["Open the website (get_cross_domain_url)", _open_website],
 	]:
 		var button := Button.new()
 		button.text = item[0]
