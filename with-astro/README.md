@@ -77,13 +77,13 @@ settings), build, and deploy on your project domain.
 
 To load the SDK from the Manalens CDN instead of `/snippet.global.js`, use
 the pinned URL and the `integrity` value from the
-[release notes](https://github.com/manalens/manalens-js/releases/tag/web-v0.15.0):
+[release notes](https://github.com/manalens/manalens-js/releases/tag/web-v0.16.0):
 
 ```astro
 <script
   is:inline
-  src="https://cdn.manalens.dev/web@0.15.0"
-  integrity="sha384-jCPMvGJA6XbHdZEgAj9U0YIltVpIrjtw3stgBQiA2KgdetXA7LgdQIPxtHqXxknn"
+  src="https://cdn.manalens.dev/web@0.16.0"
+  integrity="sha384-kJ7jDbcMbtWmp3PgNvwdLbzodqNSDFLQvLvf6h/9dD6VkTMxdRK7PiM99NsurI2z"
   crossorigin="anonymous"
   data-publishable-key={MANALENS_PUBLISHABLE_KEY}
   data-endpoint={MANALENS_ENDPOINT || undefined}
@@ -148,7 +148,7 @@ these generators.
 
 ## How the SDK is installed
 
-`pnpm install` installs `@manalens/web` (`^0.15.0`) from npm.
+`pnpm install` installs `@manalens/web` (`^0.16.0`) from npm.
 `scripts/snippet.mjs` (run by `pnpm dev` and `pnpm build`) copies its
 `dist/snippet.global.js` to `public/snippet.global.js`. It fails when the
 file hash is not `MANALENS_SNIPPET_INTEGRITY` in `src/config.ts`.

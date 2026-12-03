@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@manalens/web':
-        specifier: ^0.15.0
-        version: 0.15.0
+        specifier: ^0.16.0
+        version: 0.16.0
       cookie-parser:
         specifier: ^1.4.7
         version: 1.4.7
@@ -36,8 +36,8 @@ importers:
 
 packages:
 
-  '@manalens/web@0.15.0':
-    resolution: {integrity: sha512-vFD2CTBhQscrx1nqUixrqhDyUIT6jZjiBBeAnh0hNjtuzBVEQKx2JmjaXMO++eUkvQehi+53jGOiVQFQmqMZwg==}
+  '@manalens/web@0.16.0':
+    resolution: {integrity: sha512-y65VP+sHP6Bpz7e1K5LaWkOjvC3oT6NUtegpVauSUO63koTrBMnyFzVuJ61ZE7kQKyq7YbFXjzwmvzIof8LpIw==}
 
   '@types/body-parser@1.19.6':
     resolution: {integrity: sha512-HLFeCYgz89uk22N5Qg3dvGvsv46B8GLvKKo1zKG4NybA8U2DiEO3w9lqGg29t/tfLRJpJ6iQxnVw4OnB7MoM9g==}
@@ -354,7 +354,7 @@ packages:
 
 snapshots:
 
-  '@manalens/web@0.15.0': {}
+  '@manalens/web@0.16.0': {}
 
   '@types/body-parser@1.19.6':
     dependencies:
