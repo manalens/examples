@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@manalens/node':
-        specifier: ^0.4.0
-        version: 0.4.0
+        specifier: ^0.6.0
+        version: 0.6.0
       express:
         specifier: ^5.1.0
         version: 5.3.0
@@ -27,8 +27,8 @@ importers:
 
 packages:
 
-  '@manalens/node@0.4.0':
-    resolution: {integrity: sha512-WmleIzxGvg1oO1JBA/LKWt4IEkt5NrdrtvdSWnJfVIiuihu9qBI30MqwJqHGXq6pY81WuE8C7yqUgSk3o53WrQ==}
+  '@manalens/node@0.6.0':
+    resolution: {integrity: sha512-rx/h4j+HaiDQeLzbnAcheeoin8jD7awN4gQwui8byN8Ou5zV4zVenCzzROgqHg2H9wzg5UhjYp5PoKxOXQ0sdg==}
     engines: {node: '>=20.3'}
 
   '@types/body-parser@1.19.6':
@@ -325,7 +325,7 @@ packages:
 
 snapshots:
 
-  '@manalens/node@0.4.0': {}
+  '@manalens/node@0.6.0': {}
 
   '@types/body-parser@1.19.6':
     dependencies:
