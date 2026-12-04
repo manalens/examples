@@ -56,7 +56,7 @@ Every example uses the latest release of its SDK:
 | SDK | Version | Used by | How |
 | --- | --- | --- | --- |
 | [`@manalens/web`](https://www.npmjs.com/package/@manalens/web) | 0.17.0 | with-next, with-html, with-astro, with-react, with-threejs, with-electron, with-stripe, with-paddle | npm, `"@manalens/web": "^0.17.0"` |
-| [`@manalens/node`](https://www.npmjs.com/package/@manalens/node) | 0.4.0 | with-express-server, with-electron | npm, `"@manalens/node": "^0.4.0"` |
+| [`@manalens/node`](https://www.npmjs.com/package/@manalens/node) | 0.6.0 | with-express-server, with-electron | npm, `"@manalens/node": "^0.4.0"` |
 | [Godot addon](https://github.com/manalens/manalens-godot) | 0.12.2 | with-godot | A copy of `addons/manalens` from tag `v0.12.2` |
 | [Unity package](https://github.com/manalens/manalens-unity) `dev.manalens.sdk` | 0.12.1 | with-unity | Git URL in `Packages/manifest.json`, `https://github.com/manalens/manalens-unity.git#v0.12.1` |
 | [Unreal plugin](https://github.com/manalens/manalens-unreal) | 0.13.2 | with-unreal | `with-unreal/get-plugin.sh` downloads tag `v0.13.2` into `with-unreal/Plugins/Manalens` |

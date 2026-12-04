@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@manalens/node": "^0.4.0",
+    "@manalens/node": "^0.6.0",
     "@manalens/web": "^0.17.0"
   },
   "devDependencies": {
