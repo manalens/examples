@@ -41,7 +41,7 @@ signal send_failed(status: int, dropped: int)
 signal steam_linked(linked: bool, status: int, code: String)
 
 const LIBRARY_NAME := "Manalens Godot SDK"
-const LIBRARY_VERSION := "0.12.0"
+const LIBRARY_VERSION := "0.12.2"
 const CONFIG_PATH := "user://manalens.cfg"
 const QUEUE_PATH := "user://manalens_queue.json"
 ## The hang that the watchdog thread saw while the main thread was stuck
@@ -1456,10 +1456,13 @@ func _context() -> Dictionary:
 		app["engine_version"] = _engine_version
 	var context := {
 		"app": app,
-		"locale": OS.get_locale().replace("_", "-").left(32),
 		"library_name": LIBRARY_NAME,
 		"library_version": LIBRARY_VERSION,
 	}
+	# An empty locale is left out, as in the other SDKs.
+	var locale := OS.get_locale().replace("_", "-").left(32).strip_edges()
+	if locale != "":
+		context["locale"] = locale
 	# The clock's offset from UTC in minutes (480 for UTC+8). The collector uses
 	# it only to match an install to a website visit, and accepts -720 to 840.
 	var offset := int(Time.get_time_zone_from_system().get("bias", 9999))
@@ -1504,6 +1507,11 @@ func _read_device() -> Dictionary:
 		# Ubuntu 24.04). The SPEC wants the kernel version.
 		var file := FileAccess.open("/proc/sys/kernel/osrelease", FileAccess.READ)
 		raw["os_version"] = file.get_line() if file != null else ""
+	if os_name == "Android" and OS.has_method("get_version_alias"):
+		# OS.get_version() is "<API level>.<build number>" on Android (35.12592187
+		# on Android 15), so the release version is read from the alias,
+		# "15 (SDK 35 build 12592187)" (Godot 4.3+). Older engines send none.
+		raw["os_version"] = OS.get_version_alias()
 	if not OS.has_feature("web"):
 		# Not on web: the engine has no CPU name there and logs an error.
 		raw["cpu"] = OS.get_processor_name()
@@ -1522,7 +1530,7 @@ func _read_device() -> Dictionary:
 ## details"). Exact values: the screen size (1 to 100000), dpi (1 to 10000),
 ## refresh_rate (1 to 1000, two decimals), os_version (os_version_of()), cpu
 ## (128 characters), cpu_arch (cpu_arch_of()), cpu_cores (1 to 1024),
-## memory_mb (memory_bytes / 1048576, rounded, 1 to 16777216), gpu (128),
+## memory_mb (memory_bytes / 1048576, rounded down, 1 to 16777216), gpu (128),
 ## gpu_driver (64), vram_mb (1 to 1048576: only the test hook gives it),
 ## graphics_api (graphics_api_of()), device_model (64, only Android and iOS).
 ## Text: control characters become spaces, then trim and cut. No gpu or
@@ -1559,7 +1567,7 @@ static func device_details(raw: Dictionary) -> Dictionary:
 		system["cpu_cores"] = cores
 	var bytes = raw.get("memory_bytes")
 	if (typeof(bytes) == TYPE_INT or typeof(bytes) == TYPE_FLOAT) and bytes > 0:
-		var mb := roundf(float(bytes) / 1048576.0)
+		var mb := floorf(float(bytes) / 1048576.0)
 		if mb >= 1.0 and mb <= 16777216.0:
 			system["memory_mb"] = int(mb)
 	var driver := _text(raw.get("rendering_driver"), 64)
