@@ -14,7 +14,7 @@ extends Node
 ##
 ## Identity: a persistent anonymous UUID in `user://manalens.cfg`.
 ## Sessions rotate after 30 minutes without focus or events. `game_open`,
-## `session_start` and `session_end` are automatic. Events are batched, kept in
+## `game_updated`, `session_start` and `session_end` are automatic. Events are batched, kept in
 ## an offline file queue (`user://manalens_queue.json`, at most 1000
 ## events and 7 days), and retried with backoff.
 ##
@@ -39,9 +39,15 @@ signal send_failed(status: int, dropped: int)
 ## STEAM_TICKET_INVALID or STEAM_NOT_CONNECTED, or an SDK code: STEAM_TICKET
 ## (Steam gave no ticket), NETWORK_ERROR or IDENTITY_CHANGED.
 signal steam_linked(linked: bool, status: int, code: String)
+## The answer to link_itch() and the itch_link option (P-2856). `linked` is true
+## when itch.io accepted the key. `status` is the HTTP status (0 when no request
+## was made or the network failed). `code` is the API error code, such as
+## ITCH_KEY_INVALID or ITCH_NOT_CONNECTED, or an SDK code: NETWORK_ERROR,
+## CONSENT_REQUIRED or IDENTITY_CHANGED.
+signal itch_linked(linked: bool, status: int, code: String)
 
 const LIBRARY_NAME := "Manalens Godot SDK"
-const LIBRARY_VERSION := "0.12.2"
+const LIBRARY_VERSION := "0.18.0"
 const CONFIG_PATH := "user://manalens.cfg"
 const QUEUE_PATH := "user://manalens_queue.json"
 ## The hang that the watchdog thread saw while the main thread was stuck
@@ -68,10 +74,10 @@ const MAX_BACKOFF_S := 300.0
 ## The longest wait that a Retry-After header can ask for (1 hour).
 const MAX_RETRY_AFTER_S := 3600.0
 const HTTP_MONTHS := ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
-const STOREFRONTS := ["steam", "itch", "epic", "gog", "app_store", "play", "psn", "xbox", "nintendo", "other"]
+const STOREFRONTS := ["steam", "itch", "epic", "gog", "app_store", "psn", "xbox", "nintendo", "other"]
 ## The `platform` option: the values the collector accepts. Leave the option
 ## empty to detect the platform with OS.get_name().
-const PLATFORMS := ["windows", "macos", "linux", "web", "android", "ios", "ps5", "xbox_series", "xbox_one", "switch", "switch2", "other"]
+const PLATFORMS := ["windows", "macos", "linux", "web", "ps5", "xbox_series", "xbox_one", "switch", "switch2", "other"]
 const AUTO_IDENTIFY := ["steam"]
 ## GodotSteam may start Steam after the SDK. Try again on the flush timer this
 ## many times (about one minute with the default flush interval).
@@ -92,6 +98,9 @@ const STEAM_RESULT_OK := 1
 ## so the collector has stored the install's events before the link: the
 ## server trusts a link only when the install has its own events before it.
 const STEAM_LINK_DELAY_S := 20.0
+## itch_link: the environment variable that the itch.io app sets when it
+## launches a game whose .itch.toml action has `scope = "profile:me"`.
+const ITCH_KEY_ENV := "ITCHIO_API_KEY"
 ## Project Settings > Manalens (publishable_key, endpoint, auto_init, ...).
 const Settings := preload("res://addons/manalens/settings.gd")
 const SEVERITIES := ["debug", "info", "warning", "error", "critical"]
@@ -106,22 +115,18 @@ const ERROR_WINDOW_MS := 10000
 const ERROR_WINDOW_MAX := 20
 const AUTO_ERRORS_PER_FRAME := 5
 const BREADCRUMBS := 20
+## get_recent_events() keeps the JSON of this many queued events.
+const RECENT_COUNT := 20
 ## The collector keeps string properties up to 1024 characters.
 const MAX_STRING := 1024
 ## The collector refuses properties or traits with more keys, or with more
 ## UTF-8 bytes of JSON (P-2700). The SDK drops the extra keys with a warning.
 const MAX_PROPERTY_KEYS := 50
 const MAX_PROPERTY_BYTES := 8 * 1024
-## Android Play Install Referrer (P-3032): the singleton of the SDK's Android
-## plugin (addons/manalens/android), its signal, and the answer codes
-## (InstallReferrerClient.InstallReferrerResponse).
-const INSTALL_REFERRER_SINGLETON := "ManalensInstallReferrer"
-const INSTALL_REFERRER_SIGNAL := "install_referrer"
-const INSTALL_REFERRER_OK := 0
-const INSTALL_REFERRER_FEATURE_NOT_SUPPORTED := 2
-const INSTALL_REFERRER_DEVELOPER_ERROR := 3
 ## Cross-domain tracking: the URL parameter that the web SDK reads.
 const CROSS_DOMAIN_PARAM := "mn_aid"
+## Calls of get_cross_domain_url() in this time share one link code and one event.
+const LINK_CODE_REUSE_S := 60.0
 
 var _options := {
 	## false: the SDK sends nothing, writes no files and keeps no ID. Use
@@ -133,6 +138,13 @@ var _options := {
 	"endpoint": "",
 	"app_version": "",
 	"build": "",
+	## The build label of editor runs (P-2978): a run from the Godot editor
+	## (the `editor` feature tag) sends this as context.app.build in place of
+	## `build`, so you can filter editor runs out. Empty: use `build`. An
+	## exported game always uses `build`.
+	"editor_build": "dev",
+	## Empty: `steam` when the SDK finds the Steam API (the GodotSteam addon
+	## with Steam running, as for store_app_id). A value here wins.
 	"storefront": "",
 	## The store's app ID of this build (P-2905), as text: only digits, at
 	## most 10 (a Steam App ID such as "1234560"). A demo has its own Steam
@@ -156,6 +168,14 @@ var _options := {
 	## merge installs). Needs the GodotSteam addon and a running Steam client;
 	## without them it does nothing. Off by default. See link_steam().
 	"steam_link": false,
+	## true: after consent, link the itch.io account once per launch (P-2856):
+	## the SDK posts the ITCHIO_API_KEY environment variable to
+	## <api_endpoint>/v0/link. The itch.io app sets it only when the game's
+	## .itch.toml action has `scope = "profile:me"`. Without it the SDK does
+	## nothing. Like steam_link it waits for the first accepted batch of the
+	## launch, plus 20 seconds. The key is never logged, saved or put in an
+	## event. See link_itch().
+	"itch_link": true,
 	## The API URL for link_steam(). Empty: the endpoint with an `events.`
 	## host changed to `api.` (https://events.manalens.dev gives
 	## https://api.manalens.dev); any other endpoint is used as it is.
@@ -205,11 +225,13 @@ var _device := ""  # context.app.device: "steam_deck" when Steam sets SteamDeck=
 var _screen := {}
 var _system := {}
 var _engine_version := ""
-var _install_referrer_asked := false  # asked Play in this launch
-var _install_referrer_plugin: Object = null  # the plugin that the SDK waits for
-var _install_referrer_sent_pending := false  # "sent" waits until the queue with the event is on disk
 var _store_app_id := ""  # context.app.store_app_id: the option, or the Steam App ID
 var _store_app_id_tries := 0  # reads of the Steam App ID left in this launch
+## true in a run from the Godot editor (the `editor` feature tag): Play in the
+## editor, or the editor binary with --path. An exported game is never an
+## editor run. Editor runs send editor_build and no game_updated. The headless
+## tests set it to false, because they run with the editor binary.
+static var _editor_run := OS.has_feature("editor")
 ## true when init() ran with enabled = false: every call is a no-op.
 var _disabled := false
 ## The config file exists but could not be read: it may hold an opt-out, so
@@ -226,6 +248,9 @@ var _web_storage := false
 var _cfg := ConfigFile.new()
 var _queue: Array = []  # [{ "at": unix seconds, "event": envelope }]
 var _queue_dirty := false
+var _link_code := ""
+var _link_code_owner := ""  # The anonymous ID that made _link_code.
+var _link_code_at := 0.0
 var _anonymous_id := ""
 var _user_id := ""
 var _session_id := ""
@@ -245,9 +270,14 @@ var _warned_protected_traits := false
 var _steam_link_tries := 0  # steam_link attempts left in this launch
 var _steam_link_done := false  # steam_link: the automatic link ran in this launch
 var _first_batch_accepted := false  # a batch got a 2xx in this launch
-var _steam_link_ready := false  # steam_link: STEAM_LINK_DELAY_S passed after the first accepted batch
+var _link_ready := false  # steam_link, itch_link: STEAM_LINK_DELAY_S passed after the first accepted batch
 var _link_in_flight := false  # a ticket request or a link request is running
+var _link_provider := ""  # the provider of the link in flight: "steam" or "itch"
 var _steam_link_pending = null  # link_steam() before consent: a ticket, or true to ask Steam
+var _itch_link_auto := false  # itch_link: on, and ITCHIO_API_KEY holds a valid key
+var _itch_link_done := false  # itch_link: the automatic link ran in this launch
+var _itch_link_pending = null  # link_itch() before consent: the key (in memory only)
+var _itch_key_re := RegEx.create_from_string("^[A-Za-z0-9._~+/=-]{16,2048}$")
 var _steam_ticket_handle := 0  # the GodotSteam ticket that the SDK waits for
 var _link_http: HTTPRequest
 var _link_body := ""
@@ -260,6 +290,8 @@ var _closing := false
 var _before_send := Callable()
 var _in_before_send := false
 var _breadcrumbs: Array = []  # the last event names, oldest first
+var _recent: Array[String] = []  # the JSON of the last queued events, oldest first
+var _last_send_result := ""  # get_last_send_result()
 var _error_seen := {}  # fingerprint -> ticks (ms) of the last send
 var _error_times: Array = []  # ticks (ms) of the errors sent in the last 10 s
 var _auto_errors := 0  # automatic errors sent in this session
@@ -294,7 +326,7 @@ var _frame_noise_re := RegEx.create_from_string("^\\[\\d+\\]\\s*|0x[0-9A-Fa-f]+|
 # Public API ------------------------------------------------------------------
 
 ## Start the SDK. Keys: publishable_key, endpoint (required); enabled, app_version, build,
-## storefront, store_app_id, platform, auto_identify, consent_required, flush_interval_s, flush_at, max_queue,
+## editor_build, storefront, store_app_id, platform, auto_identify, consent_required, flush_interval_s, flush_at, max_queue,
 ## handle_quit, quit_timeout_s, capture_engine_errors, capture_warnings,
 ## max_auto_errors_per_session, capture_crash_stacks, hang_threshold_seconds,
 ## track_server_builds, debug. The values of Project Settings >
@@ -332,6 +364,7 @@ func init(options: Dictionary = {}) -> void:
 	_options.max_queue = maxi(int(_options.max_queue), int(_options.flush_at))
 	_check_label("app_version", 32)
 	_check_label("build", 64)
+	_check_label("editor_build", 64)
 	if String(_options.storefront) != "" and not STOREFRONTS.has(String(_options.storefront)):
 		push_warning("Manalens: storefront must be one of %s; ignored" % [STOREFRONTS])
 		_options.storefront = ""
@@ -343,8 +376,10 @@ func init(options: Dictionary = {}) -> void:
 		_options.auto_identify = ""
 	_auto_identify_tries = AUTO_IDENTIFY_TRIES if String(_options.auto_identify) != "" else 0
 	_steam_link_tries = AUTO_IDENTIFY_TRIES if bool(_options.steam_link) else 0
+	_itch_link_auto = bool(_options.itch_link) and _itch_key("") != ""
 	_store_app_id = _store_app_id_option()
-	_store_app_id_tries = 0 if _store_app_id != "" else AUTO_IDENTIFY_TRIES
+	# Read Steam for the App ID, or for the storefront when none is set.
+	_store_app_id_tries = 0 if _store_app_id != "" and String(_options.storefront) != "" else AUTO_IDENTIFY_TRIES
 	_try_store_app_id()
 	_initialized = true
 	# Steam sets SteamDeck=1 on a Steam Deck (SteamOS or Windows). platform does not change.
@@ -547,14 +582,14 @@ func link_steam(ticket: PackedByteArray = PackedByteArray()) -> void:
 	if ticket.is_empty():
 		_request_steam_ticket()
 	else:
-		_send_link(ticket.hex_encode())
+		_send_steam_link(ticket.hex_encode())
 
 
 ## steam_link = true: once per launch, after consent, when Steam runs, and
 ## STEAM_LINK_DELAY_S after the first accepted batch of the launch. Tried
 ## again on the flush timer: the game may start Steam after the SDK.
 func _try_steam_link() -> void:
-	if _steam_link_tries <= 0 or _steam_link_done or not _steam_link_ready or not _identity_active or _server_quiet:
+	if _steam_link_tries <= 0 or _steam_link_done or not _link_ready or not _identity_active or _server_quiet or _link_in_flight:
 		return
 	_steam_link_tries -= 1
 	if not Engine.has_singleton("Steam"):
@@ -566,9 +601,66 @@ func _try_steam_link() -> void:
 	_request_steam_ticket()
 
 
-func _on_steam_link_ready() -> void:
-	_steam_link_ready = true
+func _on_link_ready() -> void:
+	_link_ready = true
 	_try_steam_link()
+	_try_itch_link()
+
+
+## Link the itch.io account of this player (P-2856). Manalens checks the key
+## with itch.io and marks players who bought the game on itch.io as owners. The
+## player does not sign in. After consent.
+##
+## With no argument the SDK reads the ITCHIO_API_KEY environment variable. The
+## itch.io app sets it when the .itch.toml action of the game has
+## `scope = "profile:me"`. Outside the itch.io app the variable is absent and
+## the call does nothing. The answer comes in the itch_linked signal. The SDK
+## never logs, saves or sends the key anywhere but <api_endpoint>/v0/link.
+func link_itch(key: String = "") -> void:
+	if _disabled:
+		return
+	if not _initialized:
+		push_warning("Manalens: call init() first")
+		return
+	var explicit := key != ""
+	key = _itch_key(key)
+	if key == "":
+		if explicit:
+			push_warning("Manalens: link_itch() needs an itch.io API key of 16 to 2048 characters")
+		return
+	_itch_link_auto = false  # A call from the game replaces the itch_link option.
+	if _link_provider == "itch" and _link_in_flight:
+		return  # This link runs already.
+	# Before consent, or while the Steam link runs: sent when it can be.
+	_itch_link_pending = key
+	_try_itch_link()
+
+
+## The itch.io API key: `key`, or ITCHIO_API_KEY when `key` is empty. "" when
+## it is absent or not a valid key.
+func _itch_key(key: String) -> String:
+	if key == "":
+		key = OS.get_environment(ITCH_KEY_ENV)
+	key = key.strip_edges()
+	return key if _itch_key_re.search(key) != null else ""
+
+
+## link_itch() before consent: at consent, with no batch wait. itch_link =
+## true and ITCHIO_API_KEY is set: once per launch, after consent,
+## STEAM_LINK_DELAY_S after the first accepted batch of the launch.
+func _try_itch_link() -> void:
+	if _itch_link_pending != null and _identity_active and not _link_in_flight:
+		var pending: String = _itch_link_pending
+		_itch_link_pending = null
+		_send_link("itch", "key", pending)
+		return
+	if not _itch_link_auto or _itch_link_done or not _link_ready or not _identity_active or _server_quiet or _link_in_flight:
+		return
+	var key := _itch_key("")
+	if key == "":
+		_itch_link_auto = false
+		return
+	_send_link("itch", "key", key)
 
 
 func _request_steam_ticket() -> void:
@@ -581,6 +673,7 @@ func _request_steam_ticket() -> void:
 		return
 	_steam_link_done = true
 	_link_in_flight = true
+	_link_provider = "steam"
 	if not steam.is_connected("get_ticket_for_web_api", _on_steam_ticket):
 		steam.connect("get_ticket_for_web_api", _on_steam_ticket)
 	_steam_ticket_handle = int(steam.call("getAuthTicketForWebApi", STEAM_TICKET_IDENTITY))
@@ -603,18 +696,28 @@ func _on_steam_ticket(auth_ticket: int, result: int, ticket_size: int, ticket_bu
 			print("Manalens: Steam gave no Web API ticket (result %d)" % result)
 		_link_finished(false, 0, "STEAM_TICKET")
 		return
-	_send_link(bytes.hex_encode())
+	_send_steam_link(bytes.hex_encode())
 
 
-func _send_link(ticket_hex: String) -> void:
+func _send_steam_link(ticket_hex: String) -> void:
+	_send_link("steam", "ticket", ticket_hex)
+
+
+## POST <api_endpoint>/v0/link with {provider, <field>: value, anonymous_id}.
+## Shared by link_steam() and link_itch(): one link runs at a time.
+func _send_link(provider: String, field: String, value: String) -> void:
+	_link_provider = provider
 	if not _identity_active or _anonymous_id == "":
 		_link_finished(false, 0, "CONSENT_REQUIRED")
 		return
-	_steam_link_done = true
+	if provider == "itch":
+		_itch_link_done = true
+	else:
+		_steam_link_done = true
 	_link_in_flight = true
 	_link_attempt = 0
 	_link_anonymous_id = _anonymous_id
-	_link_body = JSON.stringify({"provider": "steam", "ticket": ticket_hex, "anonymous_id": _anonymous_id})
+	_link_body = JSON.stringify({"provider": provider, field: value, "anonymous_id": _anonymous_id})
 	_link_request()
 
 
@@ -623,7 +726,7 @@ func _link_request() -> void:
 	_link_send(_link_url(), headers, _link_body)
 
 
-## The HTTP call of link_steam(). Tests replace it.
+## The HTTP call of link_steam() and link_itch(). Tests replace it.
 func _link_send(url: String, headers: PackedStringArray, body: String) -> void:
 	if _link_http == null or _link_http.request(url, headers, HTTPClient.METHOD_POST, body) != OK:
 		_on_link_completed(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
@@ -650,7 +753,7 @@ func _on_link_completed(result: int, code: int, headers: PackedStringArray, body
 		return
 	if code >= 200 and code < 300:
 		if _options.debug:
-			print("Manalens: Steam account linked")
+			print("Manalens: %s account linked" % ("itch.io" if _link_provider == "itch" else "Steam"))
 		_link_finished(true, code, "")
 		return
 	var wait := _retry_after_seconds(headers)
@@ -662,13 +765,23 @@ func _on_link_completed(result: int, code: int, headers: PackedStringArray, body
 	var parsed = JSON.parse_string(body.get_string_from_utf8())
 	if typeof(parsed) == TYPE_DICTIONARY and typeof(parsed.get("error")) == TYPE_DICTIONARY:
 		error_code = String(parsed.error.get("code", ""))
-	push_warning("Manalens: link_steam() failed (HTTP %d%s)" % [code, "" if error_code == "" else " " + error_code])
+	# ITCH_NOT_CONNECTED: the studio has no itch.io connection. Not the
+	# player's problem, and it is the same for every launch: no warning.
+	if not (_link_provider == "itch" and code == 409):
+		push_warning("Manalens: link_%s() failed (HTTP %d%s)" % [_link_provider, code, "" if error_code == "" else " " + error_code])
 	_link_finished(false, code, error_code)
 
 
 func _link_finished(linked: bool, status: int, code: String) -> void:
 	_link_in_flight = false
-	steam_linked.emit(linked, status, code)
+	_link_body = ""  # It can hold the itch.io key: keep it no longer than needed.
+	if _link_provider == "itch":
+		itch_linked.emit(linked, status, code)
+	else:
+		steam_linked.emit(linked, status, code)
+	# The other automatic link may have waited for this one.
+	_try_steam_link.call_deferred()
+	_try_itch_link.call_deferred()
 
 
 ## The one retry after a 429. Only with the same gates as the first send: after
@@ -697,6 +810,7 @@ func _retry_after_seconds(headers: PackedStringArray) -> float:
 func reset() -> void:
 	_deferred_traits.clear()
 	_steam_link_pending = null
+	_itch_link_pending = null
 	if not _identity_active:
 		_user_id = ""
 		_deferred_identify = null
@@ -739,6 +853,7 @@ func set_consent(granted: bool) -> void:
 	_deferred_identify = null
 	_deferred_traits.clear()
 	_steam_link_pending = null
+	_itch_link_pending = null
 	_anonymous_id = ""
 	_user_id = ""
 	_session_id = ""
@@ -749,7 +864,7 @@ func set_consent(granted: bool) -> void:
 		_cfg.erase_section("session")
 	_save_cfg()
 	_queue.clear()
-	_install_referrer_sent_pending = false
+	_recent.clear()
 	if _store_exists(QUEUE_PATH):
 		_store_remove(QUEUE_PATH)
 	_clear_error_history()
@@ -836,17 +951,22 @@ func get_anonymous_id() -> String:
 	return _anonymous_id
 
 
-## Open your website from the game. The SDK adds `mn_aid=<anonymous ID>` to
-## the URL. The web SDK on your website links the browser to this game install
-## (an `alias` event), so reports count one player:
+## Open your website from the game. The SDK adds `mn_aid=<link code>` to the
+## URL, and sends an `alias` event that ties the code to this game install. The
+## first browser that opens the link joins this player, so reports count one
+## player. Calls in the same 60 seconds share one code. Call it on the click:
 ##
 ##   OS.shell_open(Manalens.get_cross_domain_url("https://example.com/wiki"))
 ##
 ## The query and the #fragment are kept, and a `mn_aid` that is already in
 ## the URL is replaced. Before consent (or before init, after opt-out, or
-## without an anonymous ID) the URL is returned unchanged.
+## without an anonymous ID) the URL is returned unchanged, also when
+## before_send drops the event.
 func get_cross_domain_url(url: String) -> String:
 	if not _identity_active or _anonymous_id == "":
+		return url
+	var code := _cross_domain_code()
+	if code == "":
 		return url
 	var fragment := ""
 	var hash_at := url.find("#")
@@ -861,8 +981,25 @@ func get_cross_domain_url(url: String) -> String:
 		for part in url.substr(query_at + 1).split("&", false):
 			if part.split("=", true, 1)[0].uri_decode() != CROSS_DOMAIN_PARAM:
 				parts.append(part)
-	parts.append("%s=%s" % [CROSS_DOMAIN_PARAM, _anonymous_id.uri_encode()])
+	parts.append("%s=%s" % [CROSS_DOMAIN_PARAM, code])
 	return "%s?%s%s" % [base, "&".join(parts), fragment]
+
+
+## The link code of a cross-domain link: a UUID of version 8, so the server can
+## tell it from an anonymous ID (version 4). "" when the event is not recorded.
+func _cross_domain_code() -> String:
+	var now := _now()
+	if _link_code != "" and _link_code_owner == _anonymous_id and now >= _link_code_at and now - _link_code_at < LINK_CODE_REUSE_S:
+		return _link_code
+	var code := _uuid()
+	code[14] = "8"
+	_touch()
+	if not _enqueue(_build("track", "alias", {"link_id": code})):
+		return ""
+	_link_code = code
+	_link_code_owner = _anonymous_id
+	_link_code_at = now
+	return code
 
 
 func get_session_id() -> String:
@@ -875,6 +1012,27 @@ func get_queue_size() -> int:
 
 func is_sending() -> bool:
 	return _sending
+
+
+## true when the SDK records events: init() was called, `enabled` is true, and
+## consent was given or is not required. false before init(), when `enabled`
+## is false, before consent in consent mode, and after set_consent(false).
+func is_tracking() -> bool:
+	return _identity_active
+
+
+## The result of the last send, for example "HTTP 202: 12 events stored" or
+## "network error: kept in the queue, sent again later". "" before the first
+## answer.
+func get_last_send_result() -> String:
+	return _last_send_result
+
+
+## The JSON of the last 20 queued events, oldest first. Sent events stay in
+## the list. set_consent(false) clears it. Use it to check your events while
+## you test.
+func get_recent_events() -> Array[String]:
+	return _recent.duplicate()
 
 
 # Lifecycle -------------------------------------------------------------------
@@ -985,6 +1143,7 @@ func _on_tick() -> void:
 	_try_store_app_id()
 	_try_auto_identify()
 	_try_steam_link()
+	_try_itch_link()
 	_save_session()
 	_save_queue()
 	flush()
@@ -1050,6 +1209,7 @@ func _start_identity() -> void:
 	_start_session(now)
 	if not _server_quiet:
 		_enqueue(_build("track", "game_open", {"is_first_open": first_open, "first_open_at": String(_cfg.get_value("identity", "first_open_at", _iso(now)))}))
+	_check_game_updated(first_open)
 	_save_cfg()
 	# Write game_open (the install signal) and game_crash to disk before
 	# any send: a process killed before the next save would lose them.
@@ -1066,14 +1226,39 @@ func _start_identity() -> void:
 		var link = _steam_link_pending
 		_steam_link_pending = null
 		if link is PackedByteArray:
-			_send_link(link.hex_encode())
+			_send_steam_link(link.hex_encode())
 		else:
 			_request_steam_ticket()
+	_try_itch_link()  # link_itch() before consent: sent now (or after the Steam link).
 	# Next frame: an identify() that the game calls right after init() wins.
 	_try_auto_identify.call_deferred()
 	_try_steam_link.call_deferred()
-	_try_install_referrer()
 	flush()
+
+
+## game_updated (P-2978): the app_version or build is not the one of the last
+## launch. Sent after game_open and under the same rules (after consent, not on
+## a quiet server build). Never on the first open, and never in an editor run.
+## previous_version and previous_build are the saved values; an empty one is
+## left out, and with both empty there is no event. Then the current values
+## are saved in the [app] section of the state file. An editor run does not
+## change the saved values.
+func _check_game_updated(first_open: bool) -> void:
+	if _editor_run:
+		return
+	var version := String(_options.app_version)
+	var build := String(_options.build)
+	var previous_version := String(_cfg.get_value("app", "app_version", ""))
+	var previous_build := String(_cfg.get_value("app", "build", ""))
+	if not first_open and not _server_quiet and (previous_version != "" or previous_build != "") and (previous_version != version or previous_build != build):
+		var props := {}
+		if previous_version != "":
+			props["previous_version"] = previous_version
+		if previous_build != "":
+			props["previous_build"] = previous_build
+		_enqueue(_build("track", "game_updated", props))
+	_cfg.set_value("app", "app_version", version)
+	_cfg.set_value("app", "build", build)
 
 
 ## auto_identify = "steam" (P-2513): identify the player by a salted hash of
@@ -1096,95 +1281,6 @@ func _try_auto_identify() -> void:
 		return  # Try again on the next tick: the game may start Steam later.
 	_auto_identify_tries = 0
 	_identify(steam_user_id(String(_options.publishable_key), steam_id), {"storefront": "steam"}, "steam")
-
-
-## Android (P-3032): ask Google Play for the install referrer once per
-## install and send one install_referrer track event. Only after consent, on
-## a build for Play (storefront play, or no storefront), once per launch, and
-## only when the SDK's Android plugin is in the build (Use Gradle Build). The
-## answer is asynchronous: _on_install_referrer(). The SDK state file keeps
-## whether it was sent, or whether Play can never answer.
-func _try_install_referrer() -> void:
-	if _install_referrer_asked or not _identity_active or _server_quiet:
-		return
-	var storefront := String(_options.storefront)
-	if storefront != "" and storefront != "play":
-		return
-	if String(_cfg.get_value("install_referrer", "state", "")) != "":
-		return  # "sent" or "unsupported": never ask again.
-	var plugin := _install_referrer_source()
-	# No has_method() check: a JNI singleton may not report its Java methods.
-	if plugin == null or not plugin.has_signal(INSTALL_REFERRER_SIGNAL):
-		return  # Not Android, or a build without the plugin: skip silently.
-	_install_referrer_asked = true
-	_install_referrer_plugin = plugin
-	if not plugin.is_connected(INSTALL_REFERRER_SIGNAL, _on_install_referrer):
-		plugin.connect(INSTALL_REFERRER_SIGNAL, _on_install_referrer)
-	plugin.call("getInstallReferrer")
-
-
-## The plugin singleton on Android, or null. Tests replace it with a fake.
-func _install_referrer_source() -> Object:
-	if OS.get_name() != "Android" or not Engine.has_singleton(INSTALL_REFERRER_SINGLETON):
-		return null
-	return Engine.get_singleton(INSTALL_REFERRER_SINGLETON)
-
-
-## The plugin's answer: code (InstallReferrerResponse), the referrer, and the
-## click and install begin times in unix seconds (text or int; 0 when Play
-## has none). OK: send the event and remember it. FEATURE_NOT_SUPPORTED and
-## DEVELOPER_ERROR: remember it and never ask again. Any other code
-## (SERVICE_UNAVAILABLE, SERVICE_DISCONNECTED): ask again on the next launch.
-func _on_install_referrer(code, referrer = "", click_s = 0, install_begin_s = 0) -> void:
-	if _install_referrer_plugin != null and is_instance_valid(_install_referrer_plugin) and _install_referrer_plugin.is_connected(INSTALL_REFERRER_SIGNAL, _on_install_referrer):
-		_install_referrer_plugin.disconnect(INSTALL_REFERRER_SIGNAL, _on_install_referrer)
-	_install_referrer_plugin = null
-	if _disabled or not _identity_active or not _identity_allowed():
-		return  # Consent was withdrawn while Play answered: ask on a later launch.
-	var answer := int(code) if typeof(code) in [TYPE_INT, TYPE_FLOAT] else -999
-	if answer == INSTALL_REFERRER_FEATURE_NOT_SUPPORTED or answer == INSTALL_REFERRER_DEVELOPER_ERROR:
-		_cfg.set_value("install_referrer", "state", "unsupported")
-		_cfg.set_value("install_referrer", "code", answer)
-		_save_cfg()
-		return
-	if answer != INSTALL_REFERRER_OK:
-		if _options.debug:
-			print("Manalens: Play gave no install referrer (code %d); asking again on the next launch" % answer)
-		return
-	var properties := {}
-	var text := _no_controls(String(referrer) if typeof(referrer) in [TYPE_STRING, TYPE_STRING_NAME] else "").strip_edges().left(MAX_STRING)
-	if text != "":
-		properties["referrer"] = text
-	var click := _unix_seconds(click_s)
-	if click > 0:
-		properties["referrer_click_s"] = click
-	var begin := _unix_seconds(install_begin_s)
-	if begin > 0:
-		properties["install_begin_s"] = begin
-	_touch()
-	# Set before _enqueue(), which can save the queue itself. _save_queue() writes
-	# the state once the event is on disk, so a failed queue write asks Play
-	# again on the next launch instead of losing the install.
-	_install_referrer_sent_pending = true
-	if not _enqueue(_build("track", "install_referrer", properties)):
-		# before_send dropped it: the game chose not to send it.
-		_install_referrer_sent_pending = false
-		_cfg.set_value("install_referrer", "state", "sent")
-		_save_cfg()
-		return
-	_save_queue()  # Keep the event on disk at once, as the install signal.
-	flush()
-
-
-## Unix seconds from an int, a float or decimal text; 0 when it is not one.
-static func _unix_seconds(value) -> int:
-	if typeof(value) == TYPE_INT:
-		return maxi(value, 0)
-	if typeof(value) == TYPE_FLOAT and is_finite(value):
-		return maxi(int(value), 0)
-	if (typeof(value) == TYPE_STRING or typeof(value) == TYPE_STRING_NAME) and String(value).strip_edges().is_valid_int():
-		return maxi(String(value).strip_edges().to_int(), 0)
-	return 0
 
 
 ## The SteamID64 of the signed-in Steam user as text, or "" when the GodotSteam
@@ -1222,12 +1318,13 @@ func _store_app_id_option() -> String:
 
 
 ## No store_app_id option: read the Steam App ID of this build (GodotSteam
-## getAppID(), SteamUtils()->GetAppID()). Needs the GodotSteam addon and a
-## running Steam client; without them it does nothing. The game may start
-## Steam after the SDK: tried again on the flush timer, as auto_identify.
-## Only the App ID is read.
+## getAppID(), SteamUtils()->GetAppID()). No storefront option: a Steam App ID
+## means the Steam API is there, so the storefront is `steam` (P-2978). Needs
+## the GodotSteam addon and a running Steam client; without them it does
+## nothing. The game may start Steam after the SDK: tried again on the flush
+## timer, as auto_identify. Only the App ID is read.
 func _try_store_app_id() -> void:
-	if _store_app_id_tries <= 0 or _store_app_id != "":
+	if _store_app_id_tries <= 0:
 		return
 	_store_app_id_tries -= 1
 	if not Engine.has_singleton("Steam"):
@@ -1243,9 +1340,13 @@ func _try_store_app_id() -> void:
 	if typeof(id) != TYPE_INT or int(id) <= 0:
 		return  # 0: Steam is not started yet.
 	var text := String.num_int64(int(id))
-	if valid_store_app_id(text):
+	if not valid_store_app_id(text):
+		return
+	_store_app_id_tries = 0
+	if _store_app_id == "":
 		_store_app_id = text
-		_store_app_id_tries = 0
+	if String(_options.storefront) == "":
+		_options.storefront = "steam"
 
 
 ## true when the text can be context.app.store_app_id: 1 to 10 ASCII digits.
@@ -1320,7 +1421,7 @@ func _save_session() -> void:
 	_cfg.set_value("session", "last_activity_at", _last_activity_at)
 	_cfg.set_value("session", "focused", _focused)
 	_cfg.set_value("session", "exited", false)
-	_cfg.set_value("session", "build", String(_options.build))
+	_cfg.set_value("session", "build", _app_build())
 	_cfg.set_value("session", "app_version", String(_options.app_version))
 	_save_cfg()
 
@@ -1445,9 +1546,12 @@ func _build(type: String, event: String, properties: Dictionary, at: float = -1.
 func _context() -> Dictionary:
 	var platform := String(_options.platform)
 	var app := {"platform": platform if platform != "" else _platform(), "engine": "godot"}
-	for key in ["app_version", "build", "storefront"]:
+	for key in ["app_version", "storefront"]:
 		if String(_options[key]) != "":
 			app[key] = String(_options[key])
+	var build := _app_build()
+	if build != "":
+		app["build"] = build
 	if _device != "":
 		app["device"] = _device
 	if _store_app_id != "":
@@ -1473,6 +1577,14 @@ func _context() -> Dictionary:
 	if not _system.is_empty():
 		context["system"] = _system.duplicate()
 	return context
+
+
+## context.app.build: editor_build in an editor run (when it is not empty),
+## else the build option.
+func _app_build() -> String:
+	if _editor_run and String(_options.editor_build) != "":
+		return String(_options.editor_build)
+	return String(_options.build)
 
 
 ## The raw device values from the engine (sdks/SPEC.md "Device details",
@@ -1507,11 +1619,6 @@ func _read_device() -> Dictionary:
 		# Ubuntu 24.04). The SPEC wants the kernel version.
 		var file := FileAccess.open("/proc/sys/kernel/osrelease", FileAccess.READ)
 		raw["os_version"] = file.get_line() if file != null else ""
-	if os_name == "Android" and OS.has_method("get_version_alias"):
-		# OS.get_version() is "<API level>.<build number>" on Android (35.12592187
-		# on Android 15), so the release version is read from the alias,
-		# "15 (SDK 35 build 12592187)" (Godot 4.3+). Older engines send none.
-		raw["os_version"] = OS.get_version_alias()
 	if not OS.has_feature("web"):
 		# Not on web: the engine has no CPU name there and logs an error.
 		raw["cpu"] = OS.get_processor_name()
@@ -1520,8 +1627,6 @@ func _read_device() -> Dictionary:
 	var driver := OS.get_video_adapter_driver_info()  # [name, version] on Windows and Linux
 	if driver.size() >= 2:
 		raw["gpu_driver"] = driver[1]
-	if os_name == "Android" or os_name == "iOS":
-		raw["device_model"] = OS.get_model_name()  # Desktop gives board names: not sent.
 	return raw
 
 
@@ -1532,7 +1637,7 @@ func _read_device() -> Dictionary:
 ## (128 characters), cpu_arch (cpu_arch_of()), cpu_cores (1 to 1024),
 ## memory_mb (memory_bytes / 1048576, rounded down, 1 to 16777216), gpu (128),
 ## gpu_driver (64), vram_mb (1 to 1048576: only the test hook gives it),
-## graphics_api (graphics_api_of()), device_model (64, only Android and iOS).
+## graphics_api (graphics_api_of()).
 ## Text: control characters become spaces, then trim and cut. No gpu or
 ## gpu_driver with a dummy renderer. Any other value is left out, and so is
 ## an empty object.
@@ -1584,19 +1689,15 @@ static func device_details(raw: Dictionary) -> Dictionary:
 		system["vram_mb"] = vram
 	if api != "":
 		system["graphics_api"] = api
-	if os_name == "Android" or os_name == "iOS":
-		var model := _text(raw.get("device_model"), 64)
-		if model != "":
-			system["device_model"] = model
 	return {"screen": screen, "system": system, "engine_version": engine_version_of(raw.get("engine_version"))}
 
 
 ## The numeric OS version (sdks/SPEC.md "OS version rules") from the OS name
 ## and the version text, or "" when it does not match
 ## ^[0-9]{1,6}(\.[0-9]{1,6}){0,3}$. The numbers at the start, without text
-## after them: Windows major.minor.build ("10.0.22631"), macOS and iOS the
+## after them: Windows major.minor.build ("10.0.22631"), macOS the
 ## version ("14.5.0"), Linux the kernel without its suffix ("6.5.0-41-generic"
-## is "6.5.0"), Android the version ("14").
+## is "6.5.0").
 static func os_version_of(os_name: String, version: String) -> String:
 	var found := RegEx.create_from_string("^\\d+(?:\\.\\d+)*").search(version.strip_edges())
 	if found == null:
@@ -1629,9 +1730,8 @@ static func cpu_arch_of(name: String) -> String:
 
 ## context.system.graphics_api from
 ## RenderingServer.get_current_rendering_driver_name(): d3d12, vulkan and
-## metal as they are; opengl3 is desktop OpenGL (opengl), but OpenGL ES on
-## Android and iOS (opengles); opengl3_es and opengl3_angle (OpenGL ES through
-## ANGLE) are opengles; a web export is webgl2; a dummy renderer or an empty
+## metal as they are; opengl3 is desktop OpenGL (opengl); opengl3_es and
+## opengl3_angle (OpenGL ES through ANGLE) are opengles; a web export is webgl2; a dummy renderer or an empty
 ## name is "" (left out); any other name is other.
 static func graphics_api_of(driver: String, os_name: String) -> String:
 	if driver == "" or driver == "dummy":
@@ -1642,7 +1742,7 @@ static func graphics_api_of(driver: String, os_name: String) -> String:
 		"d3d12", "vulkan", "metal":
 			return driver
 		"opengl3":
-			return "opengles" if os_name == "Android" or os_name == "iOS" else "opengl"
+			return "opengl"
 		"opengl3_es", "opengl3_angle":
 			return "opengles"
 	return "other"
@@ -1720,6 +1820,9 @@ func _enqueue(entry: Dictionary) -> bool:
 		_queue = _queue.slice(overflow)
 		send_failed.emit(0, overflow)
 	_queue_dirty = true
+	_recent.append(JSON.stringify(entry.event))
+	if _recent.size() > RECENT_COUNT:
+		_recent.pop_front()
 	if _options.debug:
 		print("Manalens: queued %s %s" % [entry.event.type, entry.event.get("event", "")])
 	if _queue.size() >= int(_options.flush_at):
@@ -1888,6 +1991,7 @@ func _on_request_completed(result: int, code: int, headers: PackedStringArray, _
 		# failure: no backoff, and the failure counter does not change.
 		_batch_limit = maxi(1, floori(count / 2.0))
 		push_warning("Manalens: 413: batch of %d events too large, sending %d" % [count, _batch_limit])
+		_last_send_result = "HTTP 413: batch of %d events too large, sent again in batches of %d" % [count, _batch_limit]
 		_in_flight.clear()
 		_sending = false
 		flushed.emit(0, false)
@@ -1897,12 +2001,14 @@ func _on_request_completed(result: int, code: int, headers: PackedStringArray, _
 	# Immutable and web SDKs do). A 413 for 1 event is dropped too. Network
 	# errors and 5xx stay and back off.
 	var rejected := result == HTTPRequest.RESULT_SUCCESS and code >= 400 and code < 500 and code != 408 and code != 429
+	var dropped := 0  # refused events of an accepted batch
+	var why := ""  # the refusal reason for get_last_send_result()
 	if ok:
 		_batch_limit = 0
 		if not _first_batch_accepted:
 			_first_batch_accepted = true
-			if _steam_link_tries > 0:
-				_link_after(STEAM_LINK_DELAY_S, _on_steam_link_ready)
+			if _steam_link_tries > 0 or _itch_link_auto:
+				_link_after(STEAM_LINK_DELAY_S, _on_link_ready)
 	if ok or rejected:
 		var sent := {}
 		for id in _in_flight:
@@ -1913,14 +2019,15 @@ func _on_request_completed(result: int, code: int, headers: PackedStringArray, _
 		_backoff_until = 0.0
 		if rejected:
 			# Dropped, not sent again: the same batch would be refused again.
-			var reason := _refusal_reason(_body)
-			push_warning("Manalens: collector refused %d events (HTTP %d)%s; they are dropped" % [count, code, "" if reason == "" else " " + reason])
+			why = _refusal_reason(_body)
+			push_warning("Manalens: collector refused %d events (HTTP %d)%s; they are dropped" % [count, code, "" if why == "" else " " + why])
 			send_failed.emit(code, count)
 		else:
 			# An accepted batch can still list refused events (P-2787). They are
 			# not sent again: the same events would be refused again.
 			var refused := _refused_in_accepted(_body)
-			var dropped := mini(count, int(refused.count))
+			dropped = mini(count, int(refused.count))
+			why = refused.reason
 			if dropped > 0:
 				push_warning("Manalens: collector refused %d of %d events (HTTP %d)%s; they are dropped" % [dropped, count, code, "" if refused.reason == "" else " " + refused.reason])
 				send_failed.emit(code, dropped)
@@ -1931,10 +2038,23 @@ func _on_request_completed(result: int, code: int, headers: PackedStringArray, _
 		# Wait at least what the collector asks for (Retry-After on a 429 or 503), at most 1 hour.
 		var wait := _retry_wait(delay * randf_range(0.5, 1.0), headers, _now())
 		_backoff_until = _now() + wait
+		if result == HTTPRequest.RESULT_SUCCESS:
+			why = _refusal_reason(_body)
 		if _options.debug:
 			print("Manalens: send failed (result %d, HTTP %d); retry in %.0f s" % [result, code, wait])
 	_in_flight.clear()
 	_sending = false
+	# The same text as LastSendResult in the Unity SDK.
+	if result != HTTPRequest.RESULT_SUCCESS:
+		_last_send_result = "network error: kept in the queue, sent again later"
+	elif ok:
+		_last_send_result = "HTTP %d: %d events stored" % [code, count]
+		if dropped > 0:
+			_last_send_result += ", %d refused%s" % [dropped, "" if why == "" else " (%s)" % why]
+	elif rejected:
+		_last_send_result = "HTTP %d%s: %d events dropped" % [code, "" if why == "" else " " + why, count]
+	else:
+		_last_send_result = "HTTP %d%s: kept in the queue, sent again later" % [code, "" if why == "" else " " + why]
 	_save_queue()
 	flushed.emit(count if ok else 0, ok)
 	if (ok or rejected) and not _queue.is_empty():
@@ -1959,7 +2079,7 @@ func _save_queue() -> void:
 		return
 	if _web_storage:
 		if _store_write(QUEUE_PATH, JSON.stringify(_queue)):
-			_queue_saved()
+			_queue_dirty = false
 		return
 	# Write a temp file, then rename, so a crash never leaves a cut-off queue.
 	var tmp := QUEUE_PATH + ".tmp"
@@ -1969,16 +2089,7 @@ func _save_queue() -> void:
 	file.store_string(JSON.stringify(_queue))
 	file.close()
 	if DirAccess.rename_absolute(tmp, QUEUE_PATH) == OK:
-		_queue_saved()
-
-
-## The queue is on disk: only now may the state say the install referrer was sent.
-func _queue_saved() -> void:
-	_queue_dirty = false
-	if _install_referrer_sent_pending:
-		_install_referrer_sent_pending = false
-		_cfg.set_value("install_referrer", "state", "sent")
-		_save_cfg()
+		_queue_dirty = false
 
 
 # Errors ----------------------------------------------------------------------
@@ -2651,8 +2762,6 @@ func _platform() -> String:
 		"Windows": return "windows"
 		"macOS": return "macos"
 		"Linux": return "linux"
-		"Android": return "android"
-		"iOS": return "ios"
 		"Web": return "web"
 	return "other"
 
