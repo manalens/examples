@@ -7,8 +7,8 @@ extends RefCounted
 ## Manalens.init() override them.
 
 const PREFIX := "manalens/general/"
-const STOREFRONTS := ",steam,itch,epic,gog,app_store,play,psn,xbox,nintendo,other"
-const PLATFORMS := ",windows,macos,linux,web,android,ios,ps5,xbox_series,xbox_one,switch,switch2,other"
+const STOREFRONTS := ",steam,itch,epic,gog,app_store,psn,xbox,nintendo,other"
+const PLATFORMS := ",windows,macos,linux,web,ps5,xbox_series,xbox_one,switch,switch2,other"
 ## key, type, default, hint, hint string, shown without Advanced Settings.
 const ITEMS := [
 	["publishable_key", TYPE_STRING, "", PROPERTY_HINT_NONE, "", true],
@@ -17,11 +17,13 @@ const ITEMS := [
 	["consent_required", TYPE_BOOL, false, PROPERTY_HINT_NONE, "", true],
 	["app_version", TYPE_STRING, "", PROPERTY_HINT_NONE, "", false],
 	["build", TYPE_STRING, "", PROPERTY_HINT_NONE, "", false],
+	["editor_build", TYPE_STRING, "dev", PROPERTY_HINT_PLACEHOLDER_TEXT, "Empty: use Build", false],
 	["storefront", TYPE_STRING, "", PROPERTY_HINT_ENUM_SUGGESTION, STOREFRONTS, false],
 	["store_app_id", TYPE_STRING, "", PROPERTY_HINT_PLACEHOLDER_TEXT, "Empty: read from Steam", false],
 	["platform", TYPE_STRING, "", PROPERTY_HINT_ENUM_SUGGESTION, PLATFORMS, false],
 	["auto_identify", TYPE_STRING, "", PROPERTY_HINT_ENUM_SUGGESTION, ",steam", false],
 	["steam_link", TYPE_BOOL, false, PROPERTY_HINT_NONE, "", false],
+	["itch_link", TYPE_BOOL, true, PROPERTY_HINT_NONE, "", false],
 	["track_server_builds", TYPE_BOOL, false, PROPERTY_HINT_NONE, "", false],
 	["hang_threshold_seconds", TYPE_FLOAT, 5.0, PROPERTY_HINT_RANGE, "0,60,0.5", false],
 ]
@@ -49,7 +51,7 @@ static func get_value(key: String):
 
 
 ## The init() options that the settings give: empty strings are left out, so
-## the SDK defaults apply.
+## the SDK defaults apply. An empty editor_build is kept: it means "use build".
 static func options() -> Dictionary:
 	var out := {}
 	for item in ITEMS:
@@ -57,7 +59,7 @@ static func options() -> Dictionary:
 		if key == "auto_init":
 			continue
 		var value = get_value(key)
-		if typeof(value) == TYPE_STRING and String(value).strip_edges() == "":
+		if typeof(value) == TYPE_STRING and String(value).strip_edges() == "" and key != "editor_build":
 			continue
 		out[key] = String(value).strip_edges() if typeof(value) == TYPE_STRING else value
 	return out

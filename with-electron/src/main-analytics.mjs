@@ -33,7 +33,7 @@ export function platformFromOS(platform) {
  * @property {string} publishableKey The project Publishable key (mana_pk_...).
  * @property {string} endpoint The collector URL, without /v0/events.
  * @property {string} userDataDir Where the running flag is kept (Electron: app.getPath('userData')).
- * @property {{ platform: 'windows' | 'macos' | 'linux' | 'web' | 'android' | 'ios' | 'other', storefront?: 'steam' | 'itch' | 'epic' | 'gog' | 'app_store' | 'play' | 'other', app_version?: string, build?: string, engine?: 'godot' | 'unity' | 'unreal' | 'other' }} app
+ * @property {{ platform: 'windows' | 'macos' | 'linux' | 'web' | 'other', storefront?: 'steam' | 'itch' | 'epic' | 'gog' | 'app_store' | 'other', app_version?: string, build?: string, engine?: 'godot' | 'unity' | 'unreal' | 'other' }} app
  * @property {boolean} [debug]
  * @property {typeof fetch} [fetch] For tests.
  */
